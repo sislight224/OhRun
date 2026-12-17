@@ -15,7 +15,7 @@
 
   <section id="hud" aria-label="Run status">
     <div class="hud-left">
-      <div id="score">0</div>
+      <div class="scoreline"><div id="score">0</div></div>
       <div class="light" role="meter" aria-label="Light remaining" aria-valuemin="0" aria-valuemax="100"><i id="health"></i></div>
       <ul id="powers" aria-hidden="true"></ul>
     </div>
@@ -27,8 +27,15 @@
   </section>
 
   <main id="menu" class="panel">
-    <h1>OhRun</h1>
+    <header><h1>OhRun</h1>
+      <svg class="orbit" viewBox="0 0 98 74" aria-hidden="true">
+        <g fill="none" stroke="currentColor"><circle cx="47" cy="37" r="27"/><ellipse cx="47" cy="37" rx="47" ry="10" transform="rotate(-26 47 37)"/></g>
+        <path fill="currentColor" d="M47 8Q49 35 67 37Q49 39 47 66Q45 39 27 37Q45 35 47 8M75 2l2 7 6 2-6 2-2 7-2-7-6-2 6-2Z"/>
+        <circle cx="19" cy="28" r="3" fill="var(--accent)"/>
+      </svg>
+    </header>
     <p class="lede">Run the road of light. Move on the beat.</p>
+    <div class="destination"><div class="route-label"><span id="world-index"></span><span id="dots" aria-hidden="true"></span></div>
     <div class="worlds">
       <button id="prev" class="icon" aria-label="Previous world"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.500 4 7.500 12l8 8 1.800-1.800L11.100 12l6.200-6.200z"/></svg></button>
       <div class="world" aria-live="polite">
@@ -38,6 +45,7 @@
         <p id="world-music"></p>
       </div>
       <button id="next" class="icon" aria-label="Next world"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.500 4 6.700 5.800l6.200 6.200-6.200 6.200L8.500 20l8-8z"/></svg></button>
+    </div>
     </div>
     <div class="choices">
       <label>Music<select id="music"><option value="">World theme</option></select></label>
@@ -49,15 +57,16 @@
       <label><input type="radio" name="difficulty" value="normal"><span>Normal</span></label>
       <label><input type="radio" name="difficulty" value="hard"><span>Hard</span></label>
     </fieldset>
-    <button id="run" class="primary">Run</button>
+    <button id="run" class="primary">Start run</button>
+    <details class="help"><summary>How to play</summary>
     <ul class="controls">
       <li><kbd>←</kbd><kbd>→</kbd> Switch lane</li>
       <li><kbd>↑</kbd> Jump</li>
       <li><kbd>↓</kbd> Slide</li>
       <li class="touch">Swipe to move, tap to jump</li>
       <li class="tip">Keys and prisms open roads. Ringed items give powers.</li>
-    </ul>
-    <details>
+    </ul></details>
+    <details class="settings">
       <summary>Settings</summary>
       <label class="slider">Brightness <input id="brightness" type="range" min="0" max="100" step="5"><output id="brightness-out"></output></label>
       <label class="slider">Glow <input id="glow" type="range" min="0" max="100" step="5"><output id="glow-out"></output></label>

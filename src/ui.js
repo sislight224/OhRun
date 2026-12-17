@@ -4,15 +4,39 @@ import { TOYS } from './toys.js';
 const $ = (id) => document.getElementById(id);
 const number = (n) => Math.round(n).toLocaleString('en-US');
 const ROADS = { bonus: 'Bonus road', left: 'Calm road', right: 'Wild road' };
+// Inline line art inherits each control's color and stays sharp at any scale.
+const paths = {
+  music: 'M9 17V5l12-3v12M9 9l12-3M9 17a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0M21 14a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0',
+  hero: 'M2 19Q4 6 12 2Q20 6 22 19L12 22Z M6 16Q12 8 18 16L16 20M8 20l-2-4M10 16v1m4-1v1',
+  play: 'M6 3L21 12 6 21Z',
+  settings: 'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M7 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+  help: 'M8 7a4 4 0 0 1 8 1c0 3-4 3-4 6m0 3v.3M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0',
+  world: 'M4 12a8 8 0 1 1 16 0 8 8 0 1 1-16 0M4 12Q-5 21 12 15T20 7',
+  restart: 'M4 10a8 8 0 1 1 1 7M4 4v6h6',
+  star: 'M12 2l3 6.5 7 1-5 5 1.2 7L12 18l-6.2 3.5L7 14.5l-5-5 7-1Z',
+  magnet: 'M4 3v10a8 8 0 0 0 16 0V3h-5v10a3 3 0 0 1-6 0V3ZM4 8h5m6 0h5',
+  bubble: 'M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M7 11q1-4 5-5',
+  giant: 'M4 11l8-8 8 8M4 20l8-8 8 8',
+  party: 'M12 2l2 8 8 2-8 2-2 8-2-8-8-2 8-2ZM3 4l2 2m14 12 2 2M20 3l-2 2',
+};
+const icon = (name) => `<svg class="glyph glyph-${name}" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[name]}"/></svg>`;
+
 const POWERS = ['magnet', 'bubble', 'giant', 'party'];
 const GRADES = { perfect: 'Perfect', great: 'Great', good: 'Good' };
 
 export class UI {
   constructor() {
+    for (const [name, selector] of Object.entries({
+      music: '.choices label:first-child', hero: '.choices label:last-child', play: '#run, #resume',
+      restart: '#restart, #again', world: '#quit, #home, .route-label', settings: '.settings summary',
+      help: '.help summary', star: '.scoreline',
+    })) {
+      for (const el of document.querySelectorAll(selector)) el.insertAdjacentHTML('afterbegin', icon(name));
+    }
     this.touch = matchMedia('(pointer: coarse)').matches;
     this.shown = {};
     this.learned = new Set(); // powers already explained
-    $('powers').innerHTML = POWERS.map((p) => `<li data-power="${p}">${TOYS[p].name}<i></i></li>`).join('');
+    $('powers').innerHTML = POWERS.map((p) => `<li data-power="${p}">${icon(p)}${TOYS[p].name}<i></i></li>`).join('');
   }
 
   setMode(mode) {
@@ -52,12 +76,14 @@ export class UI {
 
   pickDifficulty(value) { document.querySelector(`[name=difficulty][value=${value}]`).click(); }
 
-  showWorld(song, score, best) {
+  showWorld(song, score, best, index, count) {
+    $('world-index').textContent = 'World ' + String(index + 1).padStart(2, '0') + ' / ' + String(count).padStart(2, '0');
+    $('dots').innerHTML = Array.from({ length: count }, (_, i) => i === index ? '<b></b>' : '<i></i>').join('');
     $('world-name').textContent = song.title;
     $('world-blurb').textContent = song.blurb;
     const seconds = Math.round(score.duration);
     const length = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-    $('world-facts').textContent = `${score.bpm} BPM, ${length}${best ? `. Best ${number(best)}` : ''}`;
+    $('world-facts').textContent = `${score.bpm} BPM  \u00b7 ${length}${best ? `. Best ${number(best)}` : ''}`;
     $('world-music').textContent = score.track ? `Music: ${score.track.title} by ${score.track.artist}` : 'OhRun original mix';
   }
 

@@ -110,16 +110,20 @@ async function preview() {
   const buffer = await loadMusic(music()).catch(() => null);
   if (!buffer || mine !== request || mode !== 'menu') return;
   if (score() !== wanted) {
-    ui.showWorld(place(), score(), save.best[bestKey()]);
+    refreshMenu();
     attract(); // the course must match the stand-in song
   } else if (audio.running) playMusic(buffer, audio.clock.t, 0.45, 1.2);
+}
+
+function refreshMenu() {
+  ui.showWorld(place(), score(), save.best[bestKey()], world, locations.length);
 }
 
 function openMenu() {
   setMode('menu');
   ending = null;
   if (audio.ctx) audio.ctx.resume();
-  ui.showWorld(place(), score(), save.best[bestKey()]);
+  refreshMenu();
   attract();
 }
 
@@ -222,7 +226,7 @@ ui.bind({
   difficulty(value) {
     save.difficulty = value;
     writeSave(save);
-    ui.showWorld(place(), score(), save.best[bestKey()]);
+    refreshMenu();
   },
   tilt(v) { save.tilt = v; stage.tilt = v; writeSave(save); },
   brightness(v) { save.brightness = v; stage.brightness = v; writeSave(save); },
