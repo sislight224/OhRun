@@ -4,21 +4,21 @@ import { VIEW, build, crystal, instanced, part, seeded, shared, worldMaterial } 
 
 const THEMES = {
   meadow: {
-    sky: { top: 0x070b2e, mid: 0x18407c, horizon: 0x39b8a0, a: 0x6a55ff, b: 0x2fe0b4 },
-    fog: 0x1f5f7c, accent: 0x8dffd6, road: 0x10264f, sun: 0xfff0cc, hemi: [0x9fe8ff, 0x2a2f78],
-    planet: { a: 0xf3ead0, b: 0x86cdb0, rim: 0x9dffe0, ring: 0xffe3a3, at: [-74, 46, -230], size: 34 },
+    sky: { top: 0x0e1430, mid: 0x1f3a58, horizon: 0x4a8480, a: 0x47438a, b: 0x2f7a74 },
+    fog: 0x2b5062, accent: 0x93c9b8, road: 0x17263f, sun: 0xfff0cc, hemi: [0x9fe8ff, 0x2a2f78],
+    planet: { a: 0xc9c2ac, b: 0x749f8e, rim: 0x86b8aa, ring: 0xc4b48c, at: [-74, 46, -230], size: 34 },
     props: meadowProps, creature: whale,
   },
   citadel: {
-    sky: { top: 0x1c1250, mid: 0x7b3490, horizon: 0xffa184, a: 0xd8478c, b: 0x5b78ff },
-    fog: 0x9a4d8c, accent: 0xffd0f0, road: 0x2a1650, sun: 0xffd2b0, hemi: [0xffc4dc, 0x40307c],
-    planet: { a: 0xfff0d8, b: 0xffb59c, rim: 0xffe2c4, ring: 0xbfd0ff, at: [70, 52, -230], size: 26 },
+    sky: { top: 0x1b1836, mid: 0x453660, horizon: 0xa87c80, a: 0x744a70, b: 0x46548a },
+    fog: 0x5f4a68, accent: 0xcbb4c8, road: 0x241d3a, sun: 0xffd2b0, hemi: [0xffc4dc, 0x40307c],
+    planet: { a: 0xcdbfb0, b: 0xb88e84, rim: 0xc4ac9c, ring: 0x98a2c0, at: [70, 52, -230], size: 26 },
     props: citadelProps, creature: fleet,
   },
   dragon: {
-    sky: { top: 0x06030d, mid: 0x3d0b24, horizon: 0xf2501e, a: 0xc23c14, b: 0x7a1450 },
-    fog: 0x56161c, accent: 0xffd77a, road: 0x240a16, sun: 0xffb27a, hemi: [0xff9a6a, 0x3a1030],
-    planet: { a: 0x3a1218, b: 0xff6a2a, rim: 0xff8a3c, ring: 0xff9a5a, at: [-66, 50, -230], size: 38 },
+    sky: { top: 0x0f0c18, mid: 0x2e1f30, horizon: 0x8a5544, a: 0x5c3630, b: 0x3f2c4a },
+    fog: 0x432d34, accent: 0xcdb283, road: 0x1f1822, sun: 0xffb27a, hemi: [0xd0a08a, 0x362638],
+    planet: { a: 0x3a2228, b: 0xa8623f, rim: 0xa8704e, ring: 0xa87c5c, at: [-66, 50, -230], size: 38 },
     props: dragonProps, creature: dragon,
   },
 };
@@ -33,8 +33,8 @@ export class World {
     this.group = new THREE.Group();
     this.bakeSky(renderer);
 
-    this.group.add(new THREE.HemisphereLight(...theme.hemi, 1.5));
-    const sun = new THREE.DirectionalLight(theme.sun, 2.6);
+    this.group.add(new THREE.HemisphereLight(...theme.hemi, 1.25));
+    const sun = new THREE.DirectionalLight(theme.sun, 1.7);
     sun.position.set(theme.planet.at[0] < 0 ? -6 : 6, 9, 5);
     this.group.add(sun);
 
@@ -43,7 +43,7 @@ export class World {
 
     // Islands, recycled as they pass the camera.
     const rnd = seeded(id.length * 977 + 5);
-    const material = worldMaterial({ glow: 0.22, rim: 0.12, rimColor: theme.accent, roughness: 0.85 });
+    const material = worldMaterial({ glow: 0.14, rim: 0.08, rimColor: theme.accent, roughness: 0.85 });
     const shapes = theme.props();
     this.props = shapes.map((shape) => {
       const mesh = instanced(shape, material, 8);
@@ -105,10 +105,12 @@ export class World {
 
   remove(scene) { scene.remove(this.group); }
 
-  update(time, distance, beat, pulse) {
+  /** `view.x/y` is the runner's shift onto a side road; `view.clear(z)` is extra room needed there. */
+  update(time, distance, beat, pulse, view) {
     for (const s of this.slots) {
       const z = ((s.z + distance * 0.8) % SPAN) - SPAN + 25;
-      dummy.position.set(s.x, s.y + Math.sin(time * 0.5 + s.phase) * 0.5 + pulse * 0.12, z);
+      const x = s.x + Math.sign(s.x) * view.clear(z);
+      dummy.position.set(x - view.x, s.y - view.y + Math.sin(time * 0.5 + s.phase) * 0.4, z);
       dummy.rotation.set(0, s.spin + time * 0.03, 0);
       dummy.scale.setScalar(s.s);
       dummy.updateMatrix();
@@ -154,7 +156,7 @@ void main(){
   col += u_b * smoothstep(0.48, 0.85, m) * (0.2 + ribbon) * 0.9;
   col *= 1.0 - 0.45 * smoothstep(0.5, 0.75, fbm(d * 5.0 + 50.0)) * ribbon;
   float dim = 1.0 - 0.75 * exp(-abs(h + 0.05) * 6.0);
-  col += vec3(1.0, 0.96, 0.9) * (stars(d, 90.0, 0.93) * 1.3 + stars(d, 170.0, 0.95) * 0.7) * dim;
+  col += vec3(1.0, 0.96, 0.9) * (stars(d, 90.0, 0.94) * 0.6 + stars(d, 170.0, 0.96) * 0.35) * dim;
   col += (hash(d * 900.0) - 0.5) / 160.0;
   gl_FragColor = vec4(max(col, 0.0), 1.0);
 }`;
@@ -176,7 +178,7 @@ function makePlanet(p) {
         vec3 base = mix(uA, uB, smoothstep(-0.7, 0.9, swirl));
         float lit = smoothstep(-0.25, 0.9, dot(normalize(vN), uLight));
         float rim = pow(1.0 - max(dot(normalize(vN), vV), 0.0), 3.0);
-        gl_FragColor = vec4(base * (0.1 + 0.85 * lit) + uRim * rim * (0.35 + 0.3 * uPulse), 1.0);
+        gl_FragColor = vec4(base * (0.1 + 0.85 * lit) + uRim * rim * 0.3, 1.0);
       }`,
   }));
   const ring = new THREE.Mesh(new THREE.RingGeometry(p.size * 1.35, p.size * 2.1, 96, 1), new THREE.ShaderMaterial({
@@ -370,7 +372,7 @@ function whale() {
     part(new THREE.SphereGeometry(0.22, 8, 6), 0xffffff, { at: [2.5, 0.1, -6.2], boost: 2 }),
     part(new THREE.SphereGeometry(0.22, 8, 6), 0xffffff, { at: [-2.5, 0.1, -6.2], boost: 2 }),
   ]);
-  const mesh = new THREE.Mesh(geometry, worldMaterial({ glow: 0.25, rim: 0.5, rimColor: 0x7dffe0, wave: [1.5, 0.16, -4, 14], fog: false }));
+  const mesh = new THREE.Mesh(geometry, worldMaterial({ glow: 0.25, rim: 0.2, rimColor: 0x9fc8c0, wave: [1.5, 0.16, -4, 14], fog: false }));
   mesh.frustumCulled = false;
   return { group: mesh, update(t) {
     mesh.position.set(23 + Math.sin(t * 0.11) * 7, 12 + Math.sin(t * 0.23) * 3, -58 + Math.sin(t * 0.07) * 16);
@@ -402,7 +404,7 @@ function dragon() {
       part(new THREE.OctahedronGeometry(0.24), 0xfff0a0, { at: [s * 0.95, 0.65, -17.9], boost: 8 }),
     ]),
   ];
-  const material = worldMaterial({ glow: 0.2, rim: 0.7, rimColor: 0xff6a2a, wave: [2.6, 0.15, -14, 22], fog: false, roughness: 0.5, side: THREE.DoubleSide });
+  const material = worldMaterial({ glow: 0.2, rim: 0.25, rimColor: 0xb0704a, wave: [2.6, 0.15, -14, 22], fog: false, roughness: 0.5, side: THREE.DoubleSide });
   const mesh = new THREE.Mesh(build([body(profile, 1, (s) => (s < -0.5 ? 0xffa04a : s < 0.2 ? scale : 0x2c1a66)), ...spikes, ...head]), material);
   mesh.frustumCulled = false;
 

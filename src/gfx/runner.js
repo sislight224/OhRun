@@ -7,6 +7,7 @@ const CLOAK_DARK = 0x2c2590;
 const GOLD = 0xffcf70;
 const SKIN = 0x2a1f4a;
 const SEGMENTS = 14;
+const HURT = new THREE.Color(0xc0392f);
 
 export class Runner {
   constructor(scene) {
@@ -14,8 +15,10 @@ export class Runner {
     this.pose = new THREE.Group();
     this.root.add(this.pose);
     scene.add(this.root);
-    const material = worldMaterial({ glow: 0.2, rim: 0.65, rimColor: 0xa9c4ff, roughness: 0.7 });
+    const material = worldMaterial({ glow: 0.2, rim: 0.28, rimColor: 0xa9b8e0, roughness: 0.7 });
     this.material = material;
+    this.rim = material.userData.uniforms.uRim.value.clone();
+    this.hurt = 0;
     const mesh = (parts, parent, x = 0, y = 0, z = 0) => {
       const m = new THREE.Mesh(build(parts), material);
       m.position.set(x, y, z);
@@ -61,13 +64,13 @@ export class Runner {
       return { upper, fore, s };
     });
 
-    this.scarves = [makeScarf(scene, 0xff5f8f, -0.1), makeScarf(scene, 0xffa24a, 0.1)];
+    this.scarves = [makeScarf(scene, 0xc8607e, -0.1), makeScarf(scene, 0xc98a52, 0.1)];
 
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.2).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, uniforms: { uColor: { value: new THREE.Color() }, uLift: { value: 0 } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: `varying vec2 vUv; uniform vec3 uColor; uniform float uLift;
-        void main(){ float r = length(vUv); float disc = smoothstep(0.55, 0.1, r) * 0.6 * (1.0 - uLift * 0.6); float ring = smoothstep(0.06, 0.0, abs(r - 0.62 - uLift * 0.25)); gl_FragColor = vec4(uColor * ring * 1.3, max(disc, ring * 0.8)); }`,
+        void main(){ float r = length(vUv); float disc = smoothstep(0.55, 0.1, r) * 0.6 * (1.0 - uLift * 0.6); float ring = smoothstep(0.06, 0.0, abs(r - 0.62 - uLift * 0.25)); gl_FragColor = vec4(uColor * ring * 0.8, max(disc, ring * 0.8)); }`,
     }));
     this.shadow.renderOrder = 3;
     scene.add(this.shadow);
@@ -78,7 +81,8 @@ export class Runner {
 
   setAccent(c) { this.shadow.material.uniforms.uColor.value.copy(c); }
 
-  update(dt, time, beat, sim, t) {
+  /** `heading` is how sharply the road is turning under the runner. */
+  update(dt, time, beat, sim, t, heading = 0) {
     const x = sim.xAt(t);
     const y = sim.heightAt(t);
     const sliding = sim.slidingAt(t);
@@ -93,7 +97,7 @@ export class Runner {
     const ground = (1 - air) * (1 - this.slide);
     this.root.position.set(x, y, 0);
     this.pose.position.set(0, Math.abs(Math.sin(phase)) * 0.13 * ground + this.slide * 0.12, -this.slide * 0.8);
-    this.pose.rotation.set(-0.14 * (1 - this.slide) + this.slide * 1.12, -this.lean * 0.45, -this.lean * 0.4);
+    this.pose.rotation.set(-0.14 * (1 - this.slide) + this.slide * 1.12, -this.lean * 0.45 - Math.atan(heading), -this.lean * 0.4 - heading * 0.35);
     this.torso.rotation.set(this.slide * -0.35, Math.sin(phase) * 0.16 * ground, 0);
     this.head.rotation.set(0.12 - this.slide * 0.6, -this.torso.rotation.y * 0.8, 0);
 
@@ -109,8 +113,9 @@ export class Runner {
       fore.rotation.x = 0.35 + 1.0 * ground;
     }
 
-    // Blink while briefly invulnerable after a hit.
-    this.root.visible = sim.dead || t >= sim.safeUntil || Math.floor(time * 18) % 2 === 0;
+    // A steady warm tint, not a blink, while briefly invulnerable after a hit.
+    this.hurt += ((!sim.dead && t < sim.safeUntil ? 1 : 0) - this.hurt) * ease(9);
+    this.material.userData.uniforms.uRim.value.copy(this.rim).lerp(HURT, this.hurt);
     this.shadow.position.set(x, 0.05, 0);
     this.shadow.material.uniforms.uLift.value = Math.min(1, y / 2.3);
 

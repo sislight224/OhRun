@@ -1,49 +1,52 @@
-// The road and everything on it. Positions are derived from the chart and the
+// The roads and everything on them. Positions are derived from the chart and the
 // current song time every frame, so there is no spawning state to get out of sync.
 import * as THREE from 'three';
 import { LANE_WIDTH, laneX } from '../rules.js';
-import { ACTION_COLORS, BEND, VIEW, build, crystal, instanced, part, shared, worldMaterial } from './shared.js';
+import { RAMP, routeOffset, routeShape } from '../routes.js';
+import { ACTION_COLORS, BEND, ROUTE_COLORS, VIEW, build, crystal, instanced, part, shared, worldMaterial } from './shared.js';
 
 const dummy = new THREE.Object3D();
 const color = new THREE.Color();
 const EQ_PER_SIDE = 34;
+const EDGE = LANE_WIDTH * 1.5 + 0.85; // where roadside posts stand
+const ON_MAIN = { x: 0, y: 0 };
+const NOWHERE = [1e8, 1e8];
 
+// Roads bend away from the main line and back between the beats in uRange. The
+// curve here must match routeOffset() in routes.js.
 const ROAD_VERTEX = `
-uniform vec2 uBend; varying vec2 vP; varying float vD;
+uniform vec2 uBend, uCenter, uShape, uRange; uniform float uBeat, uUnits; varying vec2 vP; varying float vD, vBeat;
 void main(){
-  vec4 w = modelMatrix * vec4(position, 1.0); vP = vec2(w.x, -w.z);
+  vec4 w = modelMatrix * vec4(position, 1.0); vP = vec2(w.x, -w.z); vBeat = uBeat + vP.y / uUnits;
+  float k = smoothstep(uRange.x, uRange.x + ${RAMP.toFixed(1)}, vBeat) * (1.0 - smoothstep(uRange.y - ${RAMP.toFixed(1)}, uRange.y, vBeat));
+  w.xy += uShape * k - uCenter;
   vec4 mvPosition = viewMatrix * w; ${BEND} vD = -mvPosition.z;
   gl_Position = projectionMatrix * mvPosition;
 }`;
 
 const ROAD_FRAGMENT = /* glsl */`
-uniform vec3 uBase, uAccent, uFog; uniform float uBeat, uUnits, uPulse, uPower;
-varying vec2 vP; varying float vD;
+uniform vec3 uBase, uAccent, uFog; uniform vec2 uRange; uniform float uUnits, uPulse, uBranch, uReveal;
+varying vec2 vP; varying float vD, vBeat;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
 void main(){
-  float beat = uBeat + vP.y / uUnits;
+  float inside = step(uRange.x, vBeat) * step(vBeat, uRange.y);
+  float shown = mix(1.0 - inside * uReveal, inside * uReveal, uBranch);
+  if (shown < 0.01) discard;
   float ax = abs(vP.x);
   float wx = fwidth(vP.x), wy = fwidth(vP.y);
   // glass tiles, one per lane per half beat
-  vec2 cell = vec2(floor(vP.x / 2.2 + 1.5), floor(beat * 2.0));
-  float shimmer = hash(cell);
-  vec3 col = uBase * (0.75 + 0.55 * shimmer);
-  float ahead = beat - uBeat;
-  float wave = exp(-pow((ahead - fract(uBeat) * 9.0) * 0.8, 2.0)) * step(0.0, ahead);
-  col += uAccent * wave * (0.05 + 0.13 * shimmer) * (1.0 + uPower);
-  float lit = 0.0;
-  lit += smoothstep(0.035 + wx, 0.035, abs(ax - 1.1)) * 0.35;
-  float toBeat = abs(fract(beat + 0.5) - 0.5) * uUnits;
-  float isBar = step(mod(floor(beat + 0.5), 4.0), 0.5);
-  lit += smoothstep(0.05 + 0.06 * isBar + wy, 0.05 + 0.06 * isBar, toBeat) * (0.22 + 0.5 * isBar) * step(ax, 3.4);
+  vec3 col = uBase * (0.88 + 0.22 * hash(vec2(floor(vP.x / 2.2 + 1.5), floor(vBeat * 2.0))));
+  float lit = smoothstep(0.035 + wx, 0.035, abs(ax - 1.1)) * 0.3;
+  float toBeat = abs(fract(vBeat + 0.5) - 0.5) * uUnits;
+  float isBar = step(mod(floor(vBeat + 0.5), 4.0), 0.5);
+  // beat lines fade out with distance instead of shimmering
+  lit += smoothstep(0.05 + 0.04 * isBar + wy, 0.05 + 0.04 * isBar, toBeat) * (0.14 + 0.24 * isBar) * step(ax, 3.4) * smoothstep(70.0, 25.0, vP.y);
   float edge = smoothstep(3.36 - wx, 3.36, ax);
-  col += uAccent * lit * (0.7 + 0.5 * uPulse);
-  col = mix(col, uAccent * (1.0 + 0.9 * uPulse + uPower * 0.5), edge);
-  float fog = smoothstep(45.0, 160.0, vD);
-  col = mix(col, uFog, fog * 0.85);
-  float a = mix(0.72, 0.97, max(edge, min(1.0, lit)));
-  a *= smoothstep(152.0, 115.0, vP.y);
-  gl_FragColor = vec4(col, a);
+  col += uAccent * lit * (0.55 + 0.3 * uPulse);
+  col = mix(col, uAccent * (0.62 + 0.3 * uPulse), edge);
+  col = mix(col, uFog, smoothstep(45.0, 160.0, vD) * 0.85);
+  float a = mix(0.86, 0.97, max(edge, min(1.0, lit)));
+  gl_FragColor = vec4(col, a * smoothstep(152.0, 115.0, vP.y) * shown);
 }`;
 
 const RUNE_FRAGMENT = /* glsl */`
@@ -54,8 +57,8 @@ void main(){
   float g = max(chevron(p, 0.62, w), chevron(p, 0.08, w));
   float box = max(abs(p.x), abs(p.y));
   float frame = smoothstep(0.84 - w, 0.84, box) * smoothstep(1.0, 1.0 - w, box);
-  float a = max(max(g, frame), 0.3) * smoothstep(150.0, 110.0, vD);
-  gl_FragColor = vec4(vColor * (0.55 + 1.15 * max(g, frame * 0.7)), a);
+  float a = max(max(g, frame * 0.8), 0.28) * smoothstep(150.0, 110.0, vD);
+  gl_FragColor = vec4(vColor * (0.5 + 0.6 * max(g, frame * 0.6)), a);
 }`;
 
 function starGeometry(outer, inner, depth) {
@@ -74,34 +77,56 @@ export class Course {
     this.group = new THREE.Group();
     scene.add(this.group);
 
-    this.roadUniforms = {
-      uBase: { value: new THREE.Color() }, uAccent: { value: new THREE.Color() }, uFog: { value: new THREE.Color() },
-      uBeat: { value: 0 }, uUnits: { value: 12 }, uPower: { value: 0 }, uPulse: shared.uPulse, uBend: shared.uBend,
-    };
-    const road = new THREE.Mesh(
-      new THREE.PlaneGeometry(7, VIEW + 12, 1, 90).rotateX(-Math.PI / 2).translate(0, 0, -(VIEW - 12) / 2),
-      new THREE.ShaderMaterial({ uniforms: this.roadUniforms, vertexShader: ROAD_VERTEX, fragmentShader: ROAD_FRAGMENT, transparent: true, depthWrite: false }),
-    );
-    road.frustumCulled = false;
-    road.renderOrder = 1;
+    // The main road, plus two more for side roads.
+    const plane = new THREE.PlaneGeometry(7, VIEW + 12, 1, 150).rotateX(-Math.PI / 2).translate(0, 0, -(VIEW - 12) / 2);
+    this.shared = { uBeat: { value: 0 }, uUnits: { value: 12 }, uCenter: { value: new THREE.Vector2() }, uFog: { value: new THREE.Color() } };
+    this.roads = [0, 1, 1].map((branch) => {
+      const uniforms = {
+        ...this.shared, uPulse: shared.uPulse, uBend: shared.uBend,
+        uBase: { value: new THREE.Color() }, uAccent: { value: new THREE.Color() },
+        uShape: { value: new THREE.Vector2() }, uRange: { value: new THREE.Vector2(...NOWHERE) },
+        uBranch: { value: branch }, uReveal: { value: 0 },
+      };
+      const mesh = new THREE.Mesh(plane, new THREE.ShaderMaterial({ uniforms, vertexShader: ROAD_VERTEX, fragmentShader: ROAD_FRAGMENT, transparent: true, depthWrite: false }));
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 1;
+      mesh.visible = !branch;
+      this.group.add(mesh);
+      return { mesh, uniforms };
+    });
 
     this.runes = instanced(new THREE.PlaneGeometry(1.95, 1.95).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
       uniforms: { uBend: shared.uBend }, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
       vertexShader: `uniform vec2 uBend; varying vec2 vUv; varying vec3 vColor; varying float vD;
         void main(){ vUv = uv; vColor = instanceColor; vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0); ${BEND} vD = -mvPosition.z; gl_Position = projectionMatrix * mvPosition; }`,
       fragmentShader: RUNE_FRAGMENT,
-    }), 120);
+    }), 220);
     this.runes.setColorAt(0, color.set(0xffffff));
     this.runes.renderOrder = 2;
 
-    const gem = (rimColor) => worldMaterial({ glow: 0.5, rim: 0.9, rimColor, roughness: 0.2, metalness: 0.1 });
-    this.walls = instanced(wallGeometry(), gem(0xbff4ff), 60);
-    this.hedges = instanced(hedgeGeometry(), gem(0xffe0a0), 30);
-    this.gates = instanced(gateGeometry(), gem(0xffc0dc), 30);
-    this.stars = instanced(build([part(starGeometry(0.4, 0.19, 0.12), 0xfff2b8, { boost: 1.25 })]), worldMaterial({ glow: 0.85, rim: 0.5, rimColor: 0xffffff, roughness: 0.3 }), 160);
-    this.rings = instanced(new THREE.TorusGeometry(7.2, 0.13, 8, 72), this.basic(), 30);
+    const gem = (rimColor) => worldMaterial({ glow: 0.2, rim: 0.22, rimColor, roughness: 0.35 });
+    const shine = worldMaterial({ glow: 0.42, rim: 0.2, rimColor: 0xffffff, roughness: 0.4 });
+    const decor = worldMaterial({ glow: 0.25, rim: 0.1 });
+    this.walls = instanced(wallGeometry(), gem(0xa9ccd6), 110);
+    this.hedges = instanced(hedgeGeometry(), gem(0xd8c090), 50);
+    this.gates = instanced(gateGeometry(), gem(0xd8a8bc), 50);
+    this.stars = instanced(build([part(starGeometry(0.4, 0.19, 0.12), 0xe6d7a0)]), shine, 300);
+    this.gems = instanced(gemGeometry(), shine, 40);
+    this.keys = instanced(keyGeometry(), shine, 4);
+    this.prisms = instanced(prismGeometry(), shine, 4);
+    this.rings = instanced(new THREE.TorusGeometry(7.2, 0.1, 8, 72), this.basic(), 30);
+    this.arches = instanced(new THREE.TorusGeometry(4.6, 0.12, 8, 48, Math.PI), this.basic(), 30);
     this.equalizer = instanced(crystal(0.2, 1, 5), this.basic(), EQ_PER_SIDE * 2);
-    this.group.add(road, this.runes, this.walls, this.hedges, this.gates, this.stars, this.rings, this.equalizer);
+    this.decor = {
+      left: instanced(lanternGeometry(), decor, 70),
+      right: instanced(shardGeometry(), decor, 70),
+      bonus: instanced(postStarGeometry(), decor, 70),
+    };
+    this.instances = [
+      this.runes, this.walls, this.hedges, this.gates, this.stars, this.gems, this.keys, this.prisms,
+      this.rings, this.arches, this.equalizer, ...Object.values(this.decor),
+    ];
+    this.group.add(...this.instances);
   }
 
   basic() {
@@ -115,21 +140,26 @@ export class Course {
   }
 
   setTheme(world) {
-    const u = this.roadUniforms;
-    u.uBase.value.set(world.theme.road);
-    u.uAccent.value.set(world.theme.accent);
-    u.uFog.value.set(world.theme.fog);
     this.accent = world.accent;
-    this.rings.material.color.copy(world.accent).multiplyScalar(1.4);
+    this.shared.uFog.value.set(world.theme.fog);
+    const main = this.roads[0].uniforms;
+    main.uBase.value.set(world.theme.road);
+    main.uAccent.value.set(world.theme.accent);
+    this.rings.material.color.copy(world.accent).multiplyScalar(0.6);
   }
 
   setChart(chart, score, speed) {
     this.chart = chart;
     this.score = score;
     this.speed = speed;
-    this.roadUniforms.uUnits.value = speed * score.spb;
-    this.first = { cues: 0, obstacles: 0, orbs: 0 };
-    this.ringTimes = [...score.sections.slice(1).map((s) => ({ t: s.beat * score.spb, big: s.level === 3 })), { t: score.duration, big: true }];
+    this.units = speed * score.spb; // road length of one beat
+    this.shared.uUnits.value = this.units;
+    this.first = { cues: 0, obstacles: 0, orbs: 0, items: 0 };
+    this.reveal = chart.junctions.map(() => 0); // how far each junction has opened, 0-1
+    this.ringTimes = [
+      ...score.sections.slice(1).map((s) => ({ t: s.beat * score.spb, beat: s.beat, big: s.level === 3 })),
+      { t: score.duration, beat: score.totalBeats, big: true },
+    ];
   }
 
   // Visit the chart items currently between just behind the runner and the horizon.
@@ -141,76 +171,147 @@ export class Course {
     for (let i = this.first[kind]; i < list.length && list[i].t <= future; i++) visit(list[i], i, -(list[i].t - t) * this.speed);
   }
 
-  put(mesh, x, y, z, ry = 0, sx = 1, sy = sx, sz = sx, rz = 0) {
+  // Is this object's road there to be seen? A split replaces the main road.
+  shown(o) {
+    if (o.route) return this.reveal[o.j] > 0.4;
+    return !(o.within >= 0 && this.chart.junctions[o.within].type === 'fork' && this.reveal[o.within] > 0.4);
+  }
+
+  // Where an object's road runs relative to the runner's road.
+  shift(o) {
+    const p = o.route ? routeOffset(this.chart.junctions[o.j], o.route, o.beat) : ON_MAIN;
+    return { x: p.x - this.center.x, y: p.y - this.center.y };
+  }
+
+  put(mesh, x, y, z, ry = 0, sx = 1, sy = sx, sz = sx) {
     if (mesh.count >= mesh.instanceMatrix.count) return -1;
     dummy.position.set(x, y, z);
-    dummy.rotation.set(0, ry, rz);
+    dummy.rotation.set(0, ry, 0);
     dummy.scale.set(sx, sy, sz);
     dummy.updateMatrix();
     mesh.setMatrixAt(mesh.count, dummy.matrix);
     return mesh.count++;
   }
 
-  update(t, sim, levels, power) {
-    const { speed, score } = this;
+  tint(mesh, k, hex, strength) {
+    if (k >= 0) mesh.setColorAt(k, color.set(hex).multiplyScalar(strength));
+  }
+
+  /** `center` is how far the runner's road is from the main line. */
+  update(dt, t, sim, levels, center) {
+    const { speed, score, chart } = this;
     const beat = t / score.spb;
-    const pulse = shared.uPulse.value;
-    const u = this.roadUniforms;
-    u.uBeat.value = beat;
-    u.uPower.value = power;
-    const all = [this.runes, this.walls, this.hedges, this.gates, this.stars, this.rings, this.equalizer];
-    for (const m of all) m.count = 0;
+    this.center = center;
+    this.shared.uBeat.value = beat;
+    this.shared.uCenter.value.set(center.x, center.y);
+    for (const m of this.instances) m.count = 0;
+    chart.junctions.forEach((_, i) => { this.reveal[i] = sim.open[i] ? Math.min(1, this.reveal[i] + dt / 1.2) : 0; });
+
+    // The next open junction, or the one being run, supplies the side roads.
+    const j = chart.junctions.find((x) => sim.open[x.index] && x.to > beat - 2);
+    const split = j && j.type === 'fork' ? j : null;
+    const main = this.roads[0].uniforms;
+    main.uReveal.value = split ? this.reveal[split.index] : 0;
+    main.uRange.value.set(...(split ? [split.from, split.to] : NOWHERE));
+    [this.roads[1], this.roads[2]].forEach((road, i) => {
+      const route = j && j.routes[i];
+      road.mesh.visible = !!route;
+      if (!route) return;
+      const shape = routeShape(j, route);
+      const u = road.uniforms;
+      u.uShape.value.set(shape.x, shape.y);
+      u.uRange.value.set(j.from, j.to);
+      u.uReveal.value = this.reveal[j.index];
+      u.uAccent.value.set(ROUTE_COLORS[route]);
+      u.uBase.value.set(ROUTE_COLORS[route]).multiplyScalar(0.1).add(main.uBase.value);
+      this.dressRoad(j, route, t);
+    });
+    if (j && !sim.taken[j.index]) this.signs(j, t);
+
+    this.visible('items', t, (o, _i, z) => {
+      if (sim.open[o.j]) return;
+      this.put(o.type === 'key' ? this.keys : this.prisms, laneX(o.lane) - center.x, o.y + Math.sin(t * 2) * 0.08 - center.y, z, t * 1.3);
+    });
 
     this.visible('cues', t, (c, i, z) => {
-      const kind = c.from !== c.to ? 'move' : c.action;
+      if (!this.shown(c)) return;
+      const p = this.shift(c);
+      const move = c.from !== c.to;
       const turn = { left: Math.PI / 2, right: -Math.PI / 2, jump: 0, slide: Math.PI }[c.action];
       const near = Math.max(0, 1 - Math.abs(c.t - t) / (score.spb * 1.2));
-      const strength = sim.judged[i] ? 2.6 : 0.8 + near * 1.1;
-      for (const lane of kind === 'move' ? [c.from] : [0, 1, 2]) {
+      for (const lane of move ? [c.from] : [0, 1, 2]) {
         // Stretched along the road so the arrow still reads at a low camera angle.
-        const k = this.put(this.runes, laneX(lane), 0.03, z, turn, kind === 'move' ? 1.8 : 1, 1, kind === 'move' ? 1 : 1.8);
-        if (k >= 0) this.runes.setColorAt(k, color.set(ACTION_COLORS[kind]).multiplyScalar(strength));
+        const k = this.put(this.runes, laneX(lane) + p.x, 0.03 + p.y, z, turn, move ? 1.8 : 1, 1, move ? 1 : 1.8);
+        this.tint(this.runes, k, ACTION_COLORS[move ? 'move' : c.action], sim.judged[i] ? 1.15 : 0.8 + near * 0.25);
       }
     });
 
     this.visible('obstacles', t, (o, _i, z) => {
       // Sink into the road once passed, so nothing looms in front of the camera.
       const sink = 1 - smooth((z - 0.8) / 3);
-      if (sink < 0.02 || sim.smashed.has(o)) return; // a hit shatters it
-      if (o.type === 'wall') this.put(this.walls, laneX(o.lane), 0, z, o.lane * 2.1 + 0.3, 1, (1 + pulse * 0.04) * sink, 1);
-      else this.put(o.type === 'hedge' ? this.hedges : this.gates, 0, 0, z, 0, 1, sink, 1);
+      if (sink < 0.02 || sim.smashed.has(o) || !this.shown(o)) return; // a hit shatters it
+      const p = this.shift(o);
+      if (o.type === 'wall') this.put(this.walls, laneX(o.lane) + p.x, p.y, z, o.lane * 2.1 + 0.3, 1, sink, 1);
+      else this.put(o.type === 'hedge' ? this.hedges : this.gates, p.x, p.y, z, 0, 1, sink, 1);
     });
 
     this.visible('orbs', t, (o, i, z) => {
-      if (sim.collected[i]) return;
-      this.put(this.stars, laneX(o.lane), o.y + Math.sin(t * 3 + i) * 0.06, z, t * 2.4 + i * 0.5, 1 + pulse * 0.18);
+      if (sim.collected[i] || !this.shown(o)) return;
+      const p = this.shift(o);
+      this.put(o.gem ? this.gems : this.stars, laneX(o.lane) + p.x, o.y + p.y, z, t * 1.2 + i * 0.5);
     });
 
     for (const r of this.ringTimes) {
       const z = -(r.t - t) * speed;
-      if (z > 10 || z < -VIEW) continue;
-      this.put(this.rings, 0, 1.6, z, 0, 1 + pulse * 0.02, undefined, undefined, t * 0.4);
-      if (r.big) this.put(this.rings, 0, 1.6, z - 1.2, Math.sin(t) * 0.12, 1.14, undefined, undefined, -t * 0.5);
+      if (z > 10 || z < -VIEW || (split && r.beat > split.from && r.beat < split.to)) continue;
+      this.put(this.rings, -center.x, 1.6 - center.y, z);
+      if (r.big) this.put(this.rings, -center.x, 1.6 - center.y, z - 1.2, 0, 1.14);
     }
 
-    const spacing = (speed * score.spb) / 2;
-    const travelled = t * speed;
-    const base = Math.ceil((travelled - 8) / spacing);
+    const spacing = this.units / 2;
+    const base = Math.ceil((t * speed - 8) / spacing);
     for (let k = 0; k < EQ_PER_SIDE; k++) {
       const id = base + k;
-      const z = -(id * spacing - travelled);
+      const z = -(id * spacing - t * speed);
       if (z < -VIEW) break;
+      if (split && this.reveal[split.index] > 0.4 && id / 2 >= split.from && id / 2 <= split.to) continue;
       const level = levels[((id % 12) + 12) % 12];
       const fade = 1 - smooth(-z / VIEW);
       for (const side of [-1, 1]) {
-        const n = this.put(this.equalizer, side * (LANE_WIDTH * 1.5 + 0.85), 0, z, id, 1, 0.25 + level * 2.6, 1);
-        if (n >= 0) this.equalizer.setColorAt(n, color.copy(this.accent).multiplyScalar((0.25 + level * 1.5) * (0.35 + fade * 0.65)));
+        const n = this.put(this.equalizer, side * EDGE - center.x, -center.y, z, id, 1, 0.35 + level * 1.4, 1);
+        if (n >= 0) this.equalizer.setColorAt(n, color.copy(this.accent).multiplyScalar(0.5 * (0.35 + fade * 0.65)));
       }
     }
 
-    for (const m of all) {
+    for (const m of this.instances) {
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
+  }
+
+  // Posts along both edges and arches overhead, different for each kind of road.
+  dressRoad(j, route, t) {
+    if (this.reveal[j.index] < 0.4) return;
+    const gap = route === 'bonus' ? 4 : 8;
+    for (let b = j.from + 2; b < j.to - 1; b++) {
+      const z = -(b * this.score.spb - t) * this.speed;
+      if (z > 8 || z < -VIEW) continue;
+      const p = this.shift({ j: j.index, route, beat: b });
+      for (const side of [-1, 1]) this.put(this.decor[route], side * EDGE + p.x, p.y, z, side > 0 ? Math.PI : 0);
+      if ((b - j.from) % gap === 3) this.tint(this.arches, this.put(this.arches, p.x, p.y - 0.2, z), ROUTE_COLORS[route], 0.6);
+    }
+  }
+
+  // Coloured arrows before a junction, pointing from the entry lane to its road.
+  signs(j, t) {
+    for (const route of j.routes) {
+      const dir = Math.sign(routeShape(j, route).x);
+      for (const before of [1.6, 2.8, 4]) {
+        const z = -((j.from - before) * this.score.spb - t) * this.speed;
+        if (z > 6 || z < -VIEW) continue;
+        const k = this.put(this.runes, laneX(1 + dir) - this.center.x, 0.04 - this.center.y, z, dir * -0.7, 0.75);
+        this.tint(this.runes, k, ROUTE_COLORS[route], 1);
+      }
     }
   }
 }
@@ -251,4 +352,50 @@ function gateGeometry() {
     parts.push(part(new THREE.ConeGeometry(0.17, h, 5), c, { at: [-3 + i * 0.5, 2.05 - h / 2, 0], rot: [Math.PI, i, 0], boost: 0.9 + 0.3 * (i % 2) }));
   }
   return build(parts);
+}
+
+function gemGeometry() {
+  return build([
+    part(new THREE.OctahedronGeometry(0.52), 0x9db4e8, { scale: [0.8, 1.15, 0.8] }),
+    part(new THREE.TorusGeometry(0.62, 0.05, 6, 24), 0xe6d7a0, { rot: [1.2, 0, 0] }),
+  ]);
+}
+
+function keyGeometry() {
+  const c = 0xe2c468;
+  return build([
+    part(new THREE.TorusGeometry(0.36, 0.11, 8, 20), c, { at: [0, 0.5, 0] }),
+    part(new THREE.CylinderGeometry(0.09, 0.09, 1.1, 8), c, { at: [0, -0.35, 0] }),
+    part(new THREE.BoxGeometry(0.34, 0.14, 0.12), c, { at: [0.2, -0.8, 0] }),
+    part(new THREE.BoxGeometry(0.26, 0.14, 0.12), c, { at: [0.16, -0.52, 0] }),
+    part(starGeometry(0.2, 0.1, 0.06), 0xfff2c8, { at: [0, 0.5, 0] }),
+  ]);
+}
+
+// Two halves in the colours of the two roads it opens.
+function prismGeometry() {
+  const half = (c, s) => part(new THREE.ConeGeometry(0.62, 0.85, 4), c, { at: [s * 0.47, 0, 0], rot: [0, 0, (s * -Math.PI) / 2] });
+  return build([half(ROUTE_COLORS.left, -1), half(ROUTE_COLORS.right, 1)]);
+}
+
+function lanternGeometry() {
+  return build([
+    part(new THREE.CylinderGeometry(0.05, 0.07, 1.3, 6), 0x4a5f66, { at: [0, 0.65, 0] }),
+    part(new THREE.SphereGeometry(0.24, 10, 8), 0xa8dccb, { at: [0, 1.45, 0], boost: 2 }),
+    part(new THREE.ConeGeometry(0.3, 0.22, 8), 0x4a5f66, { at: [0, 1.74, 0] }),
+  ]);
+}
+
+function shardGeometry() {
+  return build([
+    part(crystal(0.28, 1.7, 5), 0x7a4c40, { rot: [0, 0, 0.3] }),
+    part(crystal(0.16, 1, 5), ROUTE_COLORS.right, { at: [0.25, 0, 0.2], rot: [0.2, 0, -0.2] }),
+  ]);
+}
+
+function postStarGeometry() {
+  return build([
+    part(new THREE.CylinderGeometry(0.04, 0.05, 1.1, 6), 0x7d7050, { at: [0, 0.55, 0] }),
+    part(starGeometry(0.3, 0.14, 0.08), ROUTE_COLORS.bonus, { at: [0, 1.4, 0], boost: 1.6 }),
+  ]);
 }

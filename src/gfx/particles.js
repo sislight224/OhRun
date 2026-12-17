@@ -32,7 +32,7 @@ export class Sparks {
           gl_PointSize = aLife.z * (1.0 - u * 0.6) * uScale / max(0.5, -mv.z);
         }`,
       fragmentShader: `varying vec4 vColor;
-        void main(){ vec2 p = abs(gl_PointCoord * 2.0 - 1.0); float s = max(0.0, 1.0 - (sqrt(p.x) + sqrt(p.y))) * 2.2 + smoothstep(0.5, 0.0, length(p)) * 0.7; gl_FragColor = vec4(vColor.rgb * s * vColor.a * 1.6, 1.0); }`,
+        void main(){ vec2 p = abs(gl_PointCoord * 2.0 - 1.0); float s = max(0.0, 1.0 - (sqrt(p.x) + sqrt(p.y))) * 2.2 + smoothstep(0.5, 0.0, length(p)) * 0.7; gl_FragColor = vec4(vColor.rgb * s * vColor.a * 0.7, 1.0); }`,
     }));
     points.frustumCulled = false;
     points.renderOrder = 5;
@@ -71,7 +71,7 @@ export class Dust {
     const points = new THREE.Points(g, new THREE.ShaderMaterial({
       uniforms: this.uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       vertexShader: `uniform float uDistance, uScale, uPulse; varying float vA;
-        void main(){ vec3 p = position; p.z = mod(p.z + uDistance * 1.25, 140.0) - 130.0; vec4 mv = viewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv; vA = smoothstep(-130.0, -80.0, p.z) * (0.35 + 0.5 * uPulse); gl_PointSize = clamp(0.1 * uScale / max(1.0, -mv.z), 1.0, 9.0); }`,
+        void main(){ vec3 p = position; p.z = mod(p.z + uDistance * 1.25, 140.0) - 130.0; vec4 mv = viewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv; vA = smoothstep(-130.0, -80.0, p.z) * 0.22; gl_PointSize = clamp(0.1 * uScale / max(1.0, -mv.z), 1.0, 9.0); }`,
       fragmentShader: 'uniform vec3 uColor; varying float vA; void main(){ float d = length(gl_PointCoord - 0.5); gl_FragColor = vec4(uColor * smoothstep(0.5, 0.0, d) * vA, 1.0); }',
     }));
     points.frustumCulled = false;

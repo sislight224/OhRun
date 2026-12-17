@@ -1,5 +1,6 @@
 const $ = (id) => document.getElementById(id);
 const number = (n) => Math.round(n).toLocaleString('en-US');
+const ROADS = { bonus: 'Bonus road', left: 'Calm road', right: 'Wild road' };
 const GRADES = { perfect: 'Perfect', great: 'Great', good: 'Good' };
 
 export class UI {
@@ -30,6 +31,7 @@ export class UI {
       $(id).addEventListener('input', () => { show(); change(Number($(id).value)); });
       show();
     };
+    slider('glow', Math.round(save.glow * 100), (v) => `${v}%`, (v) => on.glow(v / 100));
     slider('volume', save.volume * 100, (v) => `${v}%`, (v) => on.volume(v / 100));
     slider('offset', save.offset, (v) => `${v} ms`, on.offset);
   }
@@ -74,12 +76,18 @@ export class UI {
       $('combo').classList.toggle('on', v >= 5);
       if (v >= 5) $('combo').firstElementChild.textContent = v;
     });
-    this.set('multiplier', sim.multiplier, (v) => { $('combo').lastElementChild.textContent = v > 1 ? `combo, score x${v}` : 'combo'; });
-    this.set('hint', this.hintFor(sim.time), (v) => { $('hint').textContent = v; });
+    this.set('multiplier', sim.pointScale, (v) => { $('combo').lastElementChild.textContent = v > 1 ? `combo, score x${v}` : 'combo'; });
+    this.set('hint', this.hintFor(sim), (v) => { $('hint').textContent = v; });
   }
 
-  hintFor(t) {
-    const left = this.firstCue - t;
+  hintFor(sim) {
+    const j = sim.chart.junctions.find((x) => sim.open[x.index] && !sim.taken[x.index]);
+    if (j) {
+      return j.type === 'bonus'
+        ? `Bonus road ahead. Take the ${j.side < 0 ? 'left' : 'right'} lane to run it.`
+        : 'The road splits. Left: calm, heals you. Right: hard, double points.';
+    }
+    const left = this.firstCue - sim.time;
     if (left > 4.5) return 'Follow the stars. They mark the safe lane.';
     if (left > 0) return this.touch ? 'When you cross an arrow, swipe the way it points.' : 'When you cross an arrow, press that key.';
     return '';
@@ -88,6 +96,7 @@ export class UI {
   react(e) {
     if (e.type === 'judge') this.say(GRADES[e.grade], e.grade);
     else if (e.type === 'tier') this.say(`Score x${e.multiplier}`, 'tier');
+    else if (e.type === 'route') this.say(ROADS[e.route], 'tier');
     else if (e.type === 'hit') {
       this.say('Ouch', 'hit');
       this.replay($('flash'));
@@ -117,7 +126,7 @@ export class UI {
       : `${number(r.score)} points, ${Math.round(r.progress * 100)}% of the way`;
     const stats = [
       ['On the beat', `${r.counts.perfect + r.counts.great + r.counts.good}/${r.cues}`], ['Perfect', r.counts.perfect],
-      ['Stars', `${r.counts.orb}/${r.orbs}`], ['Longest combo', r.maxCombo],
+      ['Stars', `${r.counts.orb}/${r.orbs}`], ['Gems', r.counts.gem], ['Longest combo', r.maxCombo],
     ];
     $('results-stats').innerHTML = stats.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
   }

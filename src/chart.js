@@ -4,6 +4,7 @@
 // about follows half a beat later. Pressing as you cross the rune is both in
 // time with the music and the safe move.
 import { jumpHeight, jumpSeconds } from './rules.js';
+import { ITEM_LEAD, entryLane, planJunctions } from './routes.js';
 
 export const DIFFICULTIES = ['easy', 'normal', 'hard'];
 
@@ -27,16 +28,48 @@ function seeded(text) {
 
 export function buildChart(score, difficulty = 'normal') {
   const rnd = seeded(`${score.id}:${difficulty}`);
+  const junctions = planJunctions(score);
+
+  // Keep the road clear where players reach for an item or choose and leave a road.
+  const quiet = junctions.flatMap((j) => [[j.from - ITEM_LEAD - 2, j.from - ITEM_LEAD + 0.75], [j.from - 2, j.from + 2], [j.to - 2, j.to + 2]]);
+  const main = layRoad(score.sections, { difficulty, rnd, lane: 1, skip: (b) => quiet.some(([a, z]) => b >= a && b < z) });
+  const noStars = junctions.flatMap((j) => [[j.from - ITEM_LEAD - 0.9, j.from - ITEM_LEAD + 0.9], [j.from - 0.9, j.from + 0.9]]);
+  main.orbs = placeOrbs(score, score.melody.filter((n) => n.beat >= 2 && !noStars.some(([a, z]) => n.beat > a && n.beat < z)), main);
+
+  const roads = [main];
+  for (const j of junctions) {
+    const beat = j.from - ITEM_LEAD;
+    const here = laneAt(main.path, beat);
+    j.item = { type: j.type === 'bonus' ? 'key' : 'prism', beat, t: beat * score.spb, lane: here === 1 ? (j.side || 1) + 1 : 1, y: 1.15, j: j.index };
+    j.mainLane = { item: laneAt(main.path, beat + 0.5), end: laneAt(main.path, j.to) };
+    for (const route of j.routes) {
+      const road = route === 'bonus' ? layBonus(score, j, rnd) : layBranch(score, j, route, difficulty, rnd);
+      for (const list of [road.cues, road.obstacles, road.orbs, road.path]) for (const o of list) Object.assign(o, { j: j.index, route });
+      roads.push(road);
+    }
+  }
+
+  const gather = (kind) => roads.flatMap((r) => r[kind]).map((o) => ({
+    ...o,
+    t: o.beat * score.spb,
+    // For the main road: which junction's stretch this falls in, if any.
+    within: o.route ? -1 : junctions.findIndex((j) => o.beat >= j.from && o.beat < j.to),
+  })).sort((a, b) => a.t - b.t);
+  return {
+    id: score.id, difficulty, spb: score.spb, junctions, items: junctions.map((j) => j.item),
+    cues: gather('cues'), obstacles: gather('obstacles'), orbs: gather('orbs'), path: gather('path'),
+  };
+}
+
+// Lay cues and obstacles over some sections of the song.
+function layRoad(sections, { difficulty, rnd, lane, skip }) {
   const pick = (list) => list[Math.floor(rnd() * list.length)];
-  const { spb } = score;
   const cues = [];
   const obstacles = [];
-  const path = [{ beat: -1, lane: 1, free: true }];
-  let lane = 1;
-
+  const path = [{ beat: -1, lane, free: true }];
   const step = () => (lane === 0 ? 1 : lane === 2 ? -1 : rnd() < 0.5 ? 1 : -1);
 
-  for (const section of score.sections) {
+  for (const section of sections) {
     const rhythms = RHYTHMS[difficulty][section.level];
     for (let bar = 0; bar < section.beats / 4; bar += 8) {
       // Two-bar phrases arranged A A B A, so the course repeats like music does.
@@ -50,7 +83,7 @@ export function buildChart(score, difficulty = 'normal') {
           if (b >= section.beats / 4) return;
           const barBeat = section.beat + b * 4;
 
-          if (section.level === 0 && b > 0 && b % 2 === 0) {
+          if (section.level === 0 && b > 0 && b % 2 === 0 && !skip(barBeat - 0.5)) {
             // Calm sections: the star trail drifts between lanes, nothing to dodge.
             lane += step();
             path.push({ beat: barBeat - 0.5, lane, free: true });
@@ -58,6 +91,7 @@ export function buildChart(score, difficulty = 'normal') {
 
           rhythmOf[k][half].forEach((offset, i) => {
             const beat = barBeat + offset;
+            if (skip(beat)) return;
             const kind = shapes[k][half][i];
             const from = lane;
             let action = kind;
@@ -80,18 +114,40 @@ export function buildChart(score, difficulty = 'normal') {
       });
     }
   }
-
-  const orbs = placeOrbs(score, cues, path);
-  const timed = (o) => ({ ...o, t: o.beat * spb });
-  return {
-    id: score.id,
-    difficulty,
-    cues: cues.map(timed),
-    obstacles: obstacles.map(timed),
-    orbs: orbs.map(timed),
-    path: path.map(timed),
-  };
+  return { cues, obstacles, path };
 }
+
+// One side of a split: the calm road is sparser, the wild one a step harder with gems.
+function layBranch(score, j, route, difficulty, rnd) {
+  const wild = route === 'right';
+  const harder = DIFFICULTIES[Math.min(2, DIFFICULTIES.indexOf(difficulty) + 1)];
+  const road = layRoad([{ beat: j.from, beats: j.to - j.from, level: wild ? 3 : 1 }], {
+    difficulty: wild ? harder : 'easy', rnd, lane: entryLane(j, route), skip: (b) => b < j.from + 4 || b > j.to - 4,
+  });
+  road.orbs = placeOrbs(score, starsBetween(score, j), road);
+  if (wild) road.orbs.forEach((o, i) => { if (i % 6 === 5) o.gem = true; });
+  return road;
+}
+
+// The bonus road: no obstacles, a winding trail of stars on every half beat, a gem a bar.
+function layBonus(score, j, rnd) {
+  let lane = entryLane(j, 'bonus');
+  const path = [{ beat: -1, lane, free: true }];
+  for (let beat = j.from + 4; beat < j.to - 1; beat += 2) {
+    lane += lane === 0 ? 1 : lane === 2 ? -1 : rnd() < 0.5 ? 1 : -1;
+    path.push({ beat: beat - 0.5, lane, free: true });
+  }
+  const notes = [];
+  for (let beat = j.from + 1; beat <= j.to - 1.25; beat += 0.5) {
+    const note = score.melody.findLast((n) => n.beat <= beat);
+    notes.push({ beat, midi: note ? note.midi : 72 });
+  }
+  const orbs = placeOrbs(score, notes, { cues: [], path });
+  for (const o of orbs) if (o.beat % 4 === 2) o.gem = true;
+  return { cues: [], obstacles: [], path, orbs };
+}
+
+const starsBetween = (score, j) => score.melody.filter((n) => n.beat >= j.from + 1 && n.beat <= j.to - 1.25);
 
 function pickAction(rnd) {
   const r = rnd();
@@ -108,11 +164,10 @@ function laneAt(path, beat) {
 }
 
 // Stars follow the melody: one per note, in the lane of the ideal route.
-function placeOrbs(score, cues, path) {
+function placeOrbs(score, notes, { cues, path }) {
   const orbs = [];
   const airborne = jumpSeconds(score.spb) / score.spb; // in beats
-  for (const note of score.melody) {
-    if (note.beat < 2) continue;
+  for (const note of notes) {
     let y = 1;
     let blocked = false;
     for (const c of cues) {
@@ -125,4 +180,27 @@ function placeOrbs(score, cues, path) {
     if (!blocked) orbs.push({ beat: note.beat, lane: laneAt(path, note.beat), y, midi: note.midi });
   }
   return orbs;
+}
+
+/**
+ * The perfect run as timed steps. `choose(junction)` names the road to take, or 'main'.
+ * Each step says which lane to be in and, for cues, what to press.
+ */
+export function idealRoute(chart, choose = () => 'main') {
+  const { spb, junctions } = chart;
+  const taken = junctions.map(choose);
+  const onPlan = (o) => (o.route ? taken[o.j] === o.route : o.within < 0 || taken[o.within] === 'main');
+  const steps = [
+    ...chart.cues.filter(onPlan).map((c) => ({ t: c.t, lane: c.from, action: c.action, to: c.to })),
+    ...chart.path.filter((p) => p.free && p.beat > 0 && onPlan(p)).map((p) => ({ t: p.t, lane: p.lane, to: p.lane })),
+  ];
+  const go = (beat, lane) => steps.push({ t: beat * spb, lane, to: lane });
+  junctions.forEach((j, i) => {
+    if (taken[i] === 'main') return;
+    go(j.item.beat - 1, j.item.lane);
+    go(j.item.beat + 0.5, j.mainLane.item);
+    go(j.from - 1, entryLane(j, taken[i]));
+    go(j.to - 1, j.mainLane.end);
+  });
+  return steps.sort((a, b) => a.t - b.t);
 }

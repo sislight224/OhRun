@@ -22,6 +22,16 @@ fantasy worlds in space, and jump, slide and switch lanes on the beat.
 Arrows on the road sit exactly on the beat. Act as you cross one and you both score and
 dodge the obstacle, which follows half a beat later.
 
+## Side roads
+
+| Item | What it opens |
+| --- | --- |
+| Star key | A bonus road. Be in its lane at the junction to veer off for extra stars and gems. |
+| Prism | A split. Left is calm and heals you; right is harder and pays double. |
+
+Every road covers the same stretch of the song and leads back to the main road. Without the
+item, the road carries on as normal.
+
 ## Where things are
 
 | File | What it does |
@@ -31,6 +41,7 @@ dodge the obstacle, which follows half a beat later.
 | `src/songs.js` | The worlds, and a built-in song for each in case its track cannot load |
 | `src/music/synth.js` | Turns a built-in song into audio |
 | `src/chart.js` | Places arrows, obstacles and stars from the song |
+| `src/routes.js` | Where side roads open, their shape, and who takes them |
 | `src/rules.js` | Timing windows, damage, points, jump height |
 | `src/sim.js` | Game rules, with no graphics or sound |
 | `src/audio.js` | Playback, sound effects, and the clock everything follows |

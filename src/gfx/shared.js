@@ -11,7 +11,10 @@ export const shared = {
 };
 
 // One colour per action, used for both the rune and the obstacle it warns about.
-export const ACTION_COLORS = { move: 0x4fdcff, jump: 0xffa02e, slide: 0xff4f98 };
+export const ACTION_COLORS = { move: 0x62b8d0, jump: 0xd9984a, slide: 0xcc6f93 };
+
+// One colour per side road, used for its signs, edges and gates.
+export const ROUTE_COLORS = { bonus: 0xdcc27a, left: 0x74bfae, right: 0xcf8a62 };
 
 // The world curves away from the camera, applied in view space.
 export const BEND = 'mvPosition.xy += uBend * mvPosition.z * mvPosition.z;';
@@ -60,7 +63,8 @@ export function part(geometry, color, { at = [0, 0, 0], rot = [0, 0, 0], scale =
   g.applyMatrix4(new THREE.Matrix4().compose(
     new THREE.Vector3(...at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)), new THREE.Vector3(...s),
   ));
-  tmpColor.set(color).multiplyScalar(boost);
+  // Lights are held well below the level that would glare.
+  tmpColor.set(color).multiplyScalar(boost > 1 ? 1 + (boost - 1) * 0.22 : boost);
   const n = g.attributes.position.count;
   const colors = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) tmpColor.toArray(colors, i * 3);

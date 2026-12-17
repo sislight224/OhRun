@@ -5,12 +5,13 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
+import { spread } from '../routes.js';
 import { sectionAt } from '../songs.js';
 import { Course } from './course.js';
 import { Dust, Sparks } from './particles.js';
 import { Runner } from './runner.js';
 import { World } from './worlds.js';
-import { ACTION_COLORS, shared } from './shared.js';
+import { ACTION_COLORS, ROUTE_COLORS, shared } from './shared.js';
 
 const STAR_COLOR = new THREE.Color(0xffe9a0);
 const HIT_COLOR = new THREE.Color(0xff5a5a);
@@ -21,6 +22,7 @@ export class Stage {
   constructor(canvas) {
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     renderer.toneMapping = THREE.NeutralToneMapping;
+    renderer.toneMappingExposure = 0.92;
     this.renderer = renderer;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.1, 600);
@@ -32,7 +34,7 @@ export class Stage {
 
     // FXAA rather than multisampling: on integrated graphics MSAA tripled the frame time.
     this.composer = new EffectComposer(renderer);
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.55, 0.9);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0, 0.5, 0.85);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
@@ -43,6 +45,8 @@ export class Stage {
     this.ratio = this.maxRatio;
     this.slowFrames = 0;
     this.shake = 0;
+    this.glow = 0.25; // 0-1, the player's setting: bloom, and how much lights move with the beat
+    this.bands = new Float32Array(12);
     this.power = 0;
     this.menuShift = 1;
     this.resize();
@@ -88,14 +92,15 @@ export class Stage {
   // Simulation events become sparks and camera movement.
   react(e) {
     this.runner.worldCenter(at);
-    if (e.type === 'orb') this.sparks.burst(at, STAR_COLOR, 7, { speed: 3 });
+    if (e.type === 'orb') this.sparks.burst(at, STAR_COLOR, e.orb.gem ? 14 : 4, { speed: 3, size: 0.22 });
     else if (e.type === 'judge') {
       tint.set(ACTION_COLORS[e.action === 'left' || e.action === 'right' ? 'move' : e.action]);
       at.y = 0.2;
-      this.sparks.burst(at, tint, e.grade === 'perfect' ? 26 : 12, { speed: e.grade === 'perfect' ? 6 : 4, size: 0.34 });
-    } else if (e.type === 'tier') this.sparks.burst(at, this.world.accent, 60, { speed: 9, size: 0.4, life: 0.9 });
+      this.sparks.burst(at, tint, e.grade === 'perfect' ? 10 : 5, { speed: 4, size: 0.24 });
+    } else if (e.type === 'tier') this.sparks.burst(at, this.world.accent, 20, { speed: 6, size: 0.28, life: 0.9 });
+    else if (e.type === 'item') this.sparks.burst(at, tint.set(ROUTE_COLORS[e.junction.routes[0]]), 18, { speed: 5, size: 0.28, life: 0.8 });
     else if (e.type === 'hit') {
-      this.sparks.burst(at, HIT_COLOR, 34, { speed: 7, size: 0.36 });
+      this.sparks.burst(at, HIT_COLOR, 16, { speed: 6, size: 0.28 });
       this.shake = 1;
     }
   }
@@ -105,31 +110,39 @@ export class Stage {
     const section = sectionAt(this.score.sections, beat);
     const frac = beat - Math.floor(beat);
     const kick = section.kick === 'four' || (section.kick === 'half' && Math.floor(beat) % 2 === 0);
-    const pulse = beat < 0 ? 0 : Math.exp(-frac * 5) * (kick ? 1 : 0.35);
+    // Swells in and out with no sudden flash, and is scaled by the Glow setting.
+    const pulse = beat < 0 ? 0 : (0.5 + 0.5 * Math.cos(frac * Math.PI * 2)) * (kick ? 1 : 0.35) * this.glow;
     shared.uTime.value += dt;
     shared.uPulse.value = pulse;
     const time = shared.uTime.value;
     const swing = Math.min(1, dt * 2);
 
     // The road sways gently, following the bars of the song.
-    const sway = this.calm ? 0 : Math.sin(beat * Math.PI / 16) * 0.00065;
-    shared.uBend.value.set(sway, -0.0006 + Math.sin(beat * Math.PI / 24) * 0.0002);
+    const sway = this.calm ? 0 : Math.sin(beat * Math.PI / 32) * 0.00025;
+    shared.uBend.value.set(sway, -0.0006);
 
     this.power += ((sim.multiplier - 1) / 3 - this.power) * swing;
     const distance = t * this.speed;
-    this.world.update(time, distance, beat, pulse);
-    this.course.update(t, sim, levels, this.power);
-    this.runner.update(dt, time, beat, sim, t);
+    for (let i = 0; i < levels.length; i++) this.bands[i] += (levels[i] - this.bands[i]) * Math.min(1, dt * 3.5);
+
+    // Side roads: the runner's road is always drawn straight ahead and the rest moves.
+    const units = this.speed * this.score.spb;
+    const center = sim.offsetAt(t);
+    const ahead = sim.offsetAt(t, 17 / units);
+    const heading = (sim.offsetAt(t, 0.3).x - center.x) / (0.3 * units);
+    this.course.update(dt, t, sim, this.bands, center);
+    this.world.update(time, distance, beat, pulse, { ...center, clear: (z) => this.roomAt(beat - z / units) });
+    this.runner.update(dt, time, beat, sim, t, heading);
     this.dust.uniforms.uDistance.value = distance;
-    if (this.power > 0.9 && Math.random() < dt * 40) {
+    if (this.power > 0.9 && Math.random() < dt * 14) {
       this.runner.worldCenter(at);
       at.y -= 0.7;
-      this.sparks.burst(at, this.world.accent, 1, { speed: 1, size: 0.3, back: 9 });
+      this.sparks.burst(at, this.world.accent, 1, { speed: 1, size: 0.2, back: 9 });
     }
 
     this.shake *= Math.exp(-dt * 7);
     this.menuShift += ((inMenu ? 1 : 0) - this.menuShift) * Math.min(1, dt * 3);
-    const jolt = this.calm ? 0 : this.shake * 0.35;
+    const jolt = this.calm ? 0 : this.shake * 0.1;
     const m = this.menuShift;
     const cam = this.camera;
     const px = sim.xAt(t);
@@ -138,17 +151,31 @@ export class Stage {
       4.1 - m * 0.9 + sim.heightAt(t) * 0.16 + (Math.random() - 0.5) * jolt,
       7.4 - m * 0.9,
     );
-    cam.lookAt(px * 0.4 * (1 - m), 1.75 + m * 0.5 + sim.heightAt(t) * 0.12, -9);
-    cam.fov = this.baseFov + (this.calm ? 0 : pulse * 0.7) + this.power * 3;
+    cam.lookAt(
+      px * 0.4 * (1 - m) + (ahead.x - center.x) * 0.4,
+      1.75 + m * 0.5 + sim.heightAt(t) * 0.12 + (ahead.y - center.y) * 0.4,
+      -9,
+    );
+    cam.fov = this.baseFov + this.power * 1.5;
     // In the menu the runner sits to the right of the panel (or above it on phones).
     const w = window.innerWidth;
     const h = window.innerHeight;
     if (m > 0.002) cam.setViewOffset(w, h, w > h ? -w * 0.17 * m : 0, w > h ? 0 : h * 0.29 * m, w, h);
     else if (cam.view) cam.clearViewOffset();
     cam.updateProjectionMatrix();
-    this.bloom.strength = 0.42 + pulse * 0.12 + this.power * 0.15;
+    this.bloom.strength = this.glow * 0.5;
     this.composer.render(dt);
     this.adapt(dt);
+  }
+
+  // How far the islands must stand back at this beat so open side roads run clear.
+  roomAt(beat) {
+    let room = 0;
+    this.course.chart.junctions.forEach((j, i) => {
+      const open = this.course.reveal[i];
+      if (open) room = Math.max(room, spread({ from: j.from - 4, to: j.to + 4 }, beat) * open * (j.type === 'bonus' ? 15 : 10));
+    });
+    return room;
   }
 
   // Lower the resolution if the device cannot keep up.

@@ -50,9 +50,11 @@
       <li><kbd>↑</kbd> Jump</li>
       <li><kbd>↓</kbd> Slide</li>
       <li class="touch">Swipe to move, tap to jump</li>
+      <li class="tip">Pick up a key or prism to open a side road</li>
     </ul>
     <details>
-      <summary>Sound settings</summary>
+      <summary>Settings</summary>
+      <label class="slider">Glow <input id="glow" type="range" min="0" max="100" step="5"><output id="glow-out"></output></label>
       <label class="slider">Volume <input id="volume" type="range" min="0" max="100" step="5"><output id="volume-out"></output></label>
       <label class="slider">Sync <input id="offset" type="range" min="-200" max="200" step="10"><output id="offset-out"></output></label>
       <p>If the beat sounds late, as it often does on Bluetooth headphones, raise Sync.</p>

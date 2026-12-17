@@ -3,14 +3,16 @@
 // frame times, so results do not depend on the frame rate.
 import {
   COMBO_TIERS, DAMAGE, HEAL, HEDGE_CLEAR, JUMP_BUFFER, MOVE_SECONDS, POINTS,
-  SLIDE_BEATS, WALL_HALF_WIDTH, WINDOWS, jumpHeight, jumpSeconds, laneX,
+  SLIDE_BEATS, WALL_HALF_WIDTH, WILD_SCORE, WINDOWS, jumpHeight, jumpSeconds, laneX,
 } from './rules.js';
+import { idealRoute } from './chart.js';
+import { routeFrom, routeOffset } from './routes.js';
 
 const NEVER = -1e9;
 const FAST_FALL = 0.09;
 
 export class Sim {
-  constructor(chart, score, { auto = false, startTime = 0, onEvent = () => {} } = {}) {
+  constructor(chart, score, { auto = false, autoRoute = () => 'main', startTime = 0, onEvent = () => {} } = {}) {
     this.chart = chart;
     this.spb = score.spb;
     this.auto = auto;
@@ -20,6 +22,9 @@ export class Sim {
 
     this.time = startTime;
     this.lane = 1;
+    this.lastStep = -1;
+    this.open = chart.junctions.map(() => false); // item collected, junction ahead is open
+    this.taken = chart.junctions.map(() => null); // the road chosen once reached
     this.moveFrom = laneX(1);
     this.moveAt = NEVER;
     this.jumpAt = NEVER;
@@ -37,15 +42,17 @@ export class Sim {
     this.safeUntil = NEVER;
     this.dead = false;
     this.finished = false;
-    this.counts = { perfect: 0, great: 0, good: 0, orb: 0 };
+    this.counts = { perfect: 0, great: 0, good: 0, orb: 0, gem: 0 };
     this.judged = new Array(chart.cues.length).fill(null);
     this.collected = new Array(chart.orbs.length).fill(false);
 
     // Order matters for things at the same instant: moves, then pickups, then hits.
-    const rank = { auto: 0, orb: 1, obstacle: 2 };
+    const rank = { auto: 0, junction: 1, item: 2, orb: 2, obstacle: 3 };
+    const steps = auto ? idealRoute(chart, (j) => (j.item.t < startTime ? 'main' : autoRoute(j))) : [];
     this.timeline = [
-      ...(auto ? chart.path.filter((p) => p.free && p.beat > 0).map((ref) => ({ t: ref.t, kind: 'auto', ref })) : []),
-      ...(auto ? chart.cues.map((ref) => ({ t: ref.t, kind: 'auto', ref })) : []),
+      ...steps.map((ref) => ({ t: ref.t, kind: 'auto', ref })),
+      ...chart.junctions.map((ref) => ({ t: ref.t, kind: 'junction', ref })),
+      ...chart.items.map((ref) => ({ t: ref.t, kind: 'item', ref })),
       ...chart.orbs.map((ref, index) => ({ t: ref.t, kind: 'orb', ref, index })),
       ...chart.obstacles.map((ref) => ({ t: ref.t, kind: 'obstacle', ref })),
     ].sort((a, b) => a.t - b.t || rank[a.kind] - rank[b.kind]);
@@ -53,13 +60,37 @@ export class Sim {
     if (this.cursor < 0) this.cursor = this.timeline.length;
 
     if (auto) {
-      for (const p of chart.path) if (p.t < startTime) this.lane = p.lane;
+      for (const s of steps) if (s.t < startTime) this.lane = s.to;
       this.moveFrom = laneX(this.lane);
     }
   }
 
   get multiplier() {
     return 1 + COMBO_TIERS.filter((n) => this.combo >= n).length;
+  }
+
+  /** Combo multiplier, doubled on the wild road. */
+  get pointScale() { return this.multiplier * (this.roadAt(this.time)?.route === 'right' ? WILD_SCORE : 1); }
+
+  /** The side road being run at time t, or null on the main road. */
+  roadAt(t) {
+    for (const j of this.chart.junctions) {
+      const route = this.taken[j.index];
+      if (route && route !== 'main' && t >= j.t && t < j.end) return { junction: j, route };
+    }
+    return null;
+  }
+
+  /** How far the runner's road is from the main road's line, `ahead` beats further on. */
+  offsetAt(t, ahead = 0) {
+    const road = this.roadAt(t);
+    return road ? routeOffset(road.junction, road.route, t / this.spb + ahead) : { x: 0, y: 0 };
+  }
+
+  /** Is this cue, star or obstacle on the road the runner is on? */
+  onRoad(o) {
+    if (o.route) return this.taken[o.j] === o.route;
+    return o.within < 0 || !this.taken[o.within] || this.taken[o.within] === 'main';
   }
 
   jumpEnd() { return this.jumpAt + jumpSeconds(this.spb); }
@@ -93,6 +124,7 @@ export class Sim {
       if (next < 0 || next > 2) return;
       this.moveFrom = this.xAt(t);
       this.lane = next;
+      this.lastStep = action === 'left' ? -1 : 1;
       this.moveAt = t;
       this.onEvent({ type: 'move', dir: action === 'left' ? -1 : 1 });
     } else if (action === 'jump') {
@@ -129,7 +161,7 @@ export class Sim {
     let bestGap = WINDOWS.good;
     this.chart.cues.forEach((c, i) => {
       const gap = Math.abs(c.t - t);
-      if (gap > bestGap || this.judged[i] || c.action !== action) return;
+      if (gap > bestGap || this.judged[i] || c.action !== action || !this.onRoad(c)) return;
       if (c.from !== c.to && c.from !== this.lane) return;
       best = i;
       bestGap = gap;
@@ -139,7 +171,7 @@ export class Sim {
     this.judged[best] = grade;
     this.counts[grade]++;
     this.addCombo();
-    this.score += POINTS[grade] * this.multiplier;
+    this.score += POINTS[grade] * this.pointScale;
     if (grade === 'perfect') this.health = Math.min(100, this.health + HEAL.perfect);
     this.onEvent({ type: 'judge', grade, action, error: t - this.chart.cues[best].t });
     return true;
@@ -173,17 +205,27 @@ export class Sim {
 
   resolve({ kind, ref, index, t }) {
     if (kind === 'auto') {
+      while (this.lane !== ref.lane) this.act(ref.lane < this.lane ? 'left' : 'right', t);
       if (ref.action) this.act(ref.action, t);
-      else if (ref.lane !== this.lane) this.act(ref.lane < this.lane ? 'left' : 'right', t);
+    } else if (kind === 'item') {
+      if (Math.abs(this.xAt(t) - laneX(ref.lane)) >= 1.3) return;
+      this.open[ref.j] = true;
+      this.onEvent({ type: 'item', item: ref, junction: this.chart.junctions[ref.j] });
+    } else if (kind === 'junction') {
+      this.taken[ref.index] = this.open[ref.index] ? routeFrom(ref, this.lane, this.lastStep) : 'main';
+      if (this.taken[ref.index] !== 'main') this.onEvent({ type: 'route', route: this.taken[ref.index] });
+    } else if (!this.onRoad(ref)) {
+      // On another road: nothing to touch.
     } else if (kind === 'orb') {
       const reachX = Math.abs(this.xAt(t) - laneX(ref.lane)) < 1.3;
       const reachY = Math.abs(this.heightAt(t) + (this.slidingAt(t) ? 0.5 : 1) - ref.y) < 1.4;
       if (!reachX || !reachY) return;
       this.collected[index] = true;
       this.counts.orb++;
+      if (ref.gem) this.counts.gem++;
       this.addCombo();
-      this.score += POINTS.orb * this.multiplier;
-      this.health = Math.min(100, this.health + HEAL.orb);
+      this.score += (ref.gem ? POINTS.gem : POINTS.orb) * this.pointScale;
+      this.health = Math.min(100, this.health + (ref.gem ? HEAL.gem : ref.route === 'left' ? HEAL.calmOrb : HEAL.orb));
       this.onEvent({ type: 'orb', orb: ref });
     } else if (this.collides(ref, t) && t >= this.safeUntil) {
       this.hits++;
@@ -207,12 +249,15 @@ export class Sim {
 
   results() {
     const { perfect, great, good, orb } = this.counts;
-    const cueTotal = Math.max(1, this.chart.cues.length);
-    const accuracy = 0.7 * ((perfect + great * 0.75 + good * 0.4) / cueTotal) + 0.3 * (orb / Math.max(1, this.chart.orbs.length));
+    // Only count what was on the roads actually run.
+    const cues = this.chart.cues.filter((c) => this.onRoad(c)).length;
+    const orbs = this.chart.orbs.filter((o) => this.onRoad(o)).length;
+    const cueTotal = Math.max(1, cues);
+    const accuracy = 0.7 * ((perfect + great * 0.75 + good * 0.4) / cueTotal) + 0.3 * (orb / Math.max(1, orbs));
     const rank = accuracy >= 0.93 ? 'S' : accuracy >= 0.82 ? 'A' : accuracy >= 0.66 ? 'B' : 'C';
     return {
       score: this.score, accuracy, rank, maxCombo: this.maxCombo, hits: this.hits, counts: { ...this.counts },
-      cues: this.chart.cues.length, orbs: this.chart.orbs.length, cleared: this.finished,
+      cues, orbs, cleared: this.finished,
       progress: Math.min(1, this.time / this.endTime),
     };
   }

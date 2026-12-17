@@ -12,6 +12,7 @@ const scores = SONGS.map((s) => compileSong(s));
 const audio = new AudioEngine();
 audio.setVolume(save.volume);
 audio.offsetMs = save.offset;
+let forks = 0;
 const ui = new UI();
 
 let stage;
@@ -21,6 +22,8 @@ try {
   document.body.textContent = 'OhRun needs WebGL 2, which this browser has turned off or does not support.';
   throw error;
 }
+
+stage.glow = save.glow;
 
 let mode = 'boot'; // menu | loading | playing | paused | results
 let world = Math.max(0, SONGS.findIndex((s) => s.id === save.world));
@@ -62,10 +65,13 @@ function begin(difficulty, options) {
   stage.setChart(chart, score(), song().speed * (difficulty === 'hard' ? 1.12 : 1));
 }
 
-// Behind the menu the game plays itself, starting from the song's first drop.
+const autoRoute = (j) => (j.type === 'bonus' ? 'bonus' : forks++ % 2 ? 'left' : 'right');
+
+// Behind the menu the game plays itself.
 function attract() {
-  const start = score().sections.find((s) => s.name === 'drop').beat * score().spb;
-  begin('normal', { auto: true, startTime: start, onEvent: (e) => stage.react(e) });
+  // Start just before an item, so the menu shows the side roads off.
+  const start = buildChart(score(), 'normal').items[0].t - 2 * score().spb;
+  begin('normal', { auto: true, autoRoute, startTime: start, onEvent: (e) => stage.react(e) });
   audio.clock.startSilent(start);
   preview();
 }
@@ -125,7 +131,8 @@ async function startRun() {
 function onEvent(e) {
   stage.react(e);
   ui.react(e);
-  if (e.type === 'orb') audio.star(e.orb.midi);
+  if (e.type === 'orb') audio.star(e.orb.midi + (e.orb.gem ? 12 : 0));
+  else if (e.type === 'item') [72, 79, 84].forEach((m) => audio.star(m));
   else if (e.type === 'move' || e.type === 'slide' || e.type === 'jump') audio.whoosh();
   else if (e.type === 'hit') audio.hit();
   else if (e.type === 'dead') {
@@ -176,6 +183,7 @@ ui.bind({
     writeSave(save);
     ui.showWorld(song(), score(), save.best[bestKey()]);
   },
+  glow(v) { save.glow = v; stage.glow = v; writeSave(save); },
   volume(v) { save.volume = v; audio.setVolume(v); writeSave(save); },
   offset(ms) { save.offset = ms; audio.offsetMs = ms; writeSave(save); },
 }, save);
@@ -235,9 +243,9 @@ if (import.meta.env.DEV) {
     get sim() { return sim; },
     get mode() { return mode; },
     /** Dev only: jump to a point in the current run, optionally on autopilot. */
-    async jumpTo(t, auto = true) {
+    async jumpTo(t, auto = true, route = () => 'main') {
       playMusic(await loadMusic(world), t);
-      sim = new Sim(sim.chart, score(), { auto, startTime: t, onEvent });
+      sim = new Sim(sim.chart, score(), { auto, autoRoute: route, startTime: t, onEvent });
       stage.setChart(sim.chart, score(), stage.speed);
     },
   };
