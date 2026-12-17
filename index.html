@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1038">
+  <meta name="description" content="A rhythm runner on a road of light. Jump, slide and switch lanes on the beat.">
+  <title>OhRun</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1038'/%3E%3Cpath d='M16 4l3.5 8.3 9 .8-6.800 5.900 2.100 8.800L16 23.100 8.200 27.800l2.100-8.800L3.500 13.100l9-.8z' fill='%23ffe9a0'/%3E%3C/svg%3E">
+  <script type="module" crossorigin src="./assets/index-B4xmQcvs.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CmZa0o-Y.css">
+</head>
+<body data-mode="boot">
+  <canvas id="view" aria-label="Game view"></canvas>
+  <div id="flash" aria-hidden="true"></div>
+
+  <section id="hud" aria-label="Run status">
+    <div class="hud-left">
+      <div class="scoreline"><div id="score">0</div></div>
+      <div class="light" role="meter" aria-label="Light remaining" aria-valuemin="0" aria-valuemax="100"><i id="health"></i></div>
+      <ul id="powers" aria-hidden="true"></ul>
+    </div>
+    <div class="track" aria-hidden="true"><i id="progress"></i><span id="ticks"></span></div>
+    <button id="pause" class="icon" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.500v14H7zM13.500 5H17v14h-3.500z"/></svg></button>
+    <div id="judge" aria-hidden="true"></div>
+    <div id="combo" aria-hidden="true"><b></b><span></span></div>
+    <div id="hint" role="status"></div>
+  </section>
+
+  <main id="menu" class="panel">
+    <header><h1>OhRun</h1>
+      <svg class="orbit" viewBox="0 0 98 74" aria-hidden="true">
+        <g fill="none" stroke="currentColor"><circle cx="47" cy="37" r="27"/><ellipse cx="47" cy="37" rx="47" ry="10" transform="rotate(-26 47 37)"/></g>
+        <path fill="currentColor" d="M47 8Q49 35 67 37Q49 39 47 66Q45 39 27 37Q45 35 47 8M75 2l2 7 6 2-6 2-2 7-2-7-6-2 6-2Z"/>
+        <circle cx="19" cy="28" r="3" fill="var(--accent)"/>
+      </svg>
+    </header>
+    <p class="lede">Run the road of light. Move on the beat.</p>
+    <div class="destination"><div class="route-label"><span id="world-index"></span><span id="dots" aria-hidden="true"></span></div>
+    <div class="worlds">
+      <button id="prev" class="icon" aria-label="Previous world"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.500 4 7.500 12l8 8 1.800-1.800L11.100 12l6.200-6.200z"/></svg></button>
+      <div class="world" aria-live="polite">
+        <h2 id="world-name"></h2>
+        <p id="world-blurb"></p>
+        <p id="world-facts"></p>
+        <p id="world-music"></p>
+      </div>
+      <button id="next" class="icon" aria-label="Next world"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.500 4 6.700 5.800l6.200 6.200-6.200 6.200L8.500 20l8-8z"/></svg></button>
+    </div>
+    </div>
+    <div class="choices">
+      <label>Music<select id="music"><option value="">World theme</option></select></label>
+      <label>Character<select id="hero"></select></label>
+    </div>
+    <fieldset id="difficulty">
+      <legend>Difficulty</legend>
+      <label><input type="radio" name="difficulty" value="easy"><span>Easy</span></label>
+      <label><input type="radio" name="difficulty" value="normal"><span>Normal</span></label>
+      <label><input type="radio" name="difficulty" value="hard"><span>Hard</span></label>
+    </fieldset>
+    <button id="run" class="primary">Start run</button>
+    <details class="help"><summary>How to play</summary>
+    <ul class="controls">
+      <li><kbd>←</kbd><kbd>→</kbd> Switch lane</li>
+      <li><kbd>↑</kbd> Jump</li>
+      <li><kbd>↓</kbd> Slide</li>
+      <li class="touch">Swipe to move, tap to jump</li>
+      <li class="tip">Keys and prisms open roads. Ringed items give powers.</li>
+    </ul></details>
+    <details class="settings">
+      <summary>Settings</summary>
+      <label class="slider">Brightness <input id="brightness" type="range" min="0" max="100" step="5"><output id="brightness-out"></output></label>
+      <label class="slider">Glow <input id="glow" type="range" min="0" max="100" step="5"><output id="glow-out"></output></label>
+      <label class="slider">Tilt <input id="tilt" type="range" min="0" max="100" step="10"><output id="tilt-out"></output></label>
+      <label class="slider">Volume <input id="volume" type="range" min="0" max="100" step="5"><output id="volume-out"></output></label>
+      <label class="slider">Sync <input id="offset" type="range" min="-200" max="200" step="10"><output id="offset-out"></output></label>
+      <p>If the beat sounds late, as it often does on Bluetooth headphones, raise Sync.</p>
+    </details>
+  </main>
+
+  <section id="loading" class="center" role="status"><p>Tuning the stars</p></section>
+
+  <section id="paused" class="center" aria-label="Paused">
+    <h2>Paused</h2>
+    <button id="resume" class="primary">Resume</button>
+    <button id="restart">Restart</button>
+    <button id="quit">Choose another world</button>
+  </section>
+
+  <section id="results" class="center" aria-label="Results">
+    <div id="rank"></div>
+    <h2 id="results-title"></h2>
+    <p id="results-score"></p>
+    <dl id="results-stats"></dl>
+    <button id="again" class="primary">Run again</button>
+    <button id="home">Choose another world</button>
+  </section>
+
+  <noscript>OhRun needs JavaScript.</noscript>
+</body>
+</html>
