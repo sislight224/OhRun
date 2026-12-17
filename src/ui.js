@@ -17,6 +17,7 @@ const paths = {
   magnet: 'M4 3v10a8 8 0 0 0 16 0V3h-5v10a3 3 0 0 1-6 0V3ZM4 8h5m6 0h5',
   bubble: 'M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M7 11q1-4 5-5',
   giant: 'M4 11l8-8 8 8M4 20l8-8 8 8',
+  lock: 'M5 11h14v10H5ZM8 11V7a4 4 0 0 1 8 0v4M12 15v2',
   party: 'M12 2l2 8 8 2-8 2-2 8-2-8-8-2 8-2ZM3 4l2 2m14 12 2 2M20 3l-2 2',
 };
 const icon = (name) => `<svg class="glyph glyph-${name}" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[name]}"/></svg>`;
@@ -27,9 +28,9 @@ const GRADES = { perfect: 'Perfect', great: 'Great', good: 'Good' };
 export class UI {
   constructor() {
     for (const [name, selector] of Object.entries({
-      music: '.choices label:first-child', hero: '.choices label:last-child', play: '#run, #resume',
+      music: '.choices label:first-child', hero: '.choices label:last-child', play: '#resume',
       restart: '#restart, #again', world: '#quit, #home, .route-label', settings: '.settings summary',
-      help: '.help summary', star: '.scoreline',
+      help: '.help summary', star: '.scoreline, .points',
     })) {
       for (const el of document.querySelectorAll(selector)) el.insertAdjacentHTML('afterbegin', icon(name));
     }
@@ -76,9 +77,11 @@ export class UI {
 
   pickDifficulty(value) { document.querySelector(`[name=difficulty][value=${value}]`).click(); }
 
-  showWorld(song, score, best, index, count) {
-    $('world-index').textContent = 'World ' + String(index + 1).padStart(2, '0') + ' / ' + String(count).padStart(2, '0');
-    $('dots').innerHTML = Array.from({ length: count }, (_, i) => i === index ? '<b></b>' : '<i></i>').join('');
+  /** `places` says of each world whether it is the one on screen and whether it is open. */
+  showWorld(song, score, best, places) {
+    const index = places.findIndex((p) => p.here);
+    $('world-index').textContent = 'World ' + String(index + 1).padStart(2, '0') + ' / ' + String(places.length).padStart(2, '0') + (places[index].open ? '' : ', locked');
+    $('dots').innerHTML = places.map((p) => `<${p.here ? 'b' : 'i'}${p.open ? '' : ' class="locked"'}></${p.here ? 'b' : 'i'}>`).join('');
     $('world-name').textContent = song.title;
     $('world-blurb').textContent = song.blurb;
     const seconds = Math.round(score.duration);
@@ -86,6 +89,25 @@ export class UI {
     $('world-facts').textContent = `${score.bpm} BPM  \u00b7 ${length}${best ? `. Best ${number(best)}` : ''}`;
     $('world-music').textContent = score.track ? `Music: ${score.track.title} by ${score.track.artist}` : 'OhRun original mix';
   }
+
+  /** Points, what each choice costs, and what the main button does. */
+  showShop(catalog, points, offer) {
+    $('points').textContent = number(points);
+    for (const x of catalog) {
+      if (x.kind === 'world') continue;
+      const option = $(x.kind).querySelector(`[value="${x.id}"]`);
+      option.textContent = x.open ? x.name : `\u{1F512} ${x.name} \u00b7 ${x.price / 1000}k`;
+    }
+    const short = offer ? offer.price - points : 0;
+    const run = $('run');
+    run.classList.toggle('locked', short > 0);
+    run.setAttribute('aria-disabled', short > 0);
+    run.innerHTML = !offer ? `${icon('play')}Start run`
+      : `${icon('lock')}<span>${short > 0 ? `${offer.name} is locked` : `Unlock ${offer.name}`}<small>${short > 0 ? `${number(short)} more points to go` : `for ${number(offer.price)} points`}</small></span>`;
+  }
+
+  /** The button was pressed without enough points. */
+  refuse() { this.replay($('run')); }
 
   startRun(score, sim) {
     this.score = score;
@@ -180,7 +202,10 @@ export class UI {
     el.classList.add('show');
   }
 
-  showResults(r, isBest, previous) {
+  showResults(r, isBest, previous, { earned, points, goal }) {
+    $('results-points').textContent = `+${number(earned)} points. You have ${number(points)}.`;
+    $('results-goal').textContent = !goal ? 'Everything is unlocked.'
+      : points >= goal.price ? `You can unlock ${goal.name} in the menu.` : `${number(goal.price - points)} more to unlock ${goal.name}.`;
     $('rank').textContent = r.cleared ? r.rank : '';
     $('results-title').textContent = r.cleared ? 'You made it across' : 'Your light went out';
     $('results-score').textContent = r.cleared

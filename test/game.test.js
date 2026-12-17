@@ -6,6 +6,10 @@ import { Sim } from '../src/sim.js';
 import { WINDOWS } from '../src/rules.js';
 import { routeOffset } from '../src/routes.js';
 import { SURPRISES, TOYS } from '../src/toys.js';
+import { PRICES, START, isOpen, nextGoal, priceOf, unlock } from '../src/unlocks.js';
+import { readSave } from '../src/save.js';
+import { HEROES } from '../src/gfx/runner.js';
+import { PLACES } from '../src/gfx/worlds.js';
 import { Path, SAMPLES, STEP, TERRAIN, angles, terrainQuiet, windAt } from '../src/terrain.js';
 
 // Every world with its recorded track and with its built-in stand-in.
@@ -313,4 +317,55 @@ test('perfect hits in a row build a streak that anything less breaks', () => {
   clean.forEach((e, i) => { assert.equal(e.streak, i + 1); assert.equal(e.big, (i + 1) % 8 === 0); });
   const late = run(() => 0.08);
   assert.ok(late.length > 20 && late.every((e) => e.grade === 'great' && e.streak === 0 && !e.big));
+});
+
+const THINGS = {
+  world: [...SONGS, ...PLACES].map((x) => x.id), hero: Object.keys(HEROES), music: SONGS.flatMap((s) => [s.id, s.id + '-mix']),
+};
+
+test('a new player has two worlds, two characters and two tracks', () => {
+  const save = readSave();
+  assert.equal(save.points, 0);
+  for (const [kind, ids] of Object.entries(THINGS)) {
+    assert.equal(ids.filter((id) => isOpen(save, kind, id)).length, 2, kind);
+    for (const id of [...START[kind], ...Object.keys(PRICES[kind])]) assert.ok(ids.includes(id), `${kind} ${id} exists`);
+  }
+  for (const [kind, id] of [['world', save.world], ['hero', 'courier'], ['music', '']]) assert.ok(isOpen(save, kind, id));
+});
+
+test('points buy things once, and never more than the player has', () => {
+  const save = readSave();
+  save.points = 79_999;
+  assert.equal(unlock(save, 'world', 'dragon'), false);
+  assert.equal(save.points, 79_999);
+  save.points = 100_000;
+  assert.equal(unlock(save, 'world', 'dragon'), true);
+  assert.equal(save.points, 20_000);
+  assert.ok(isOpen(save, 'world', 'dragon') && !isOpen(save, 'music', 'dragon'));
+  save.points = 500_000;
+  assert.equal(unlock(save, 'world', 'dragon'), false, 'already open');
+  assert.equal(unlock(save, 'hero', 'courier'), false, 'free from the start');
+  assert.equal(save.points, 500_000);
+  assert.deepEqual(readSave(JSON.stringify(save)), save, 'survives saving');
+  assert.ok(!isOpen(readSave(), 'world', 'dragon'), 'a second save is not affected');
+});
+
+test('the next goal is the cheapest locked thing, until nothing is left', () => {
+  const save = readSave();
+  const all = Object.entries(THINGS).flatMap(([kind, ids]) => ids.map((id) => ({ kind, id })));
+  save.points = 1e9;
+  let last = 0;
+  let count = 0;
+  for (let goal; (goal = nextGoal(save, all)); count++) {
+    assert.ok(priceOf(goal.kind, goal.id) >= last);
+    last = priceOf(goal.kind, goal.id);
+    assert.ok(unlock(save, goal.kind, goal.id));
+  }
+  assert.equal(count, all.length - 6);
+});
+
+test('old and damaged saves still load, and old best scores become points', () => {
+  assert.equal(readSave('{"world":"dragon","best":{"meadow:easy":1000,"dragon:normal":250}}').points, 1250);
+  assert.equal(readSave('{"points":5,"best":{"meadow:easy":1000}}').points, 5);
+  for (const text of ['not json', 'null', '', undefined, '{"owned":7,"points":"x"}']) assert.deepEqual([readSave(text).owned, readSave(text).points], [[], 0]);
 });

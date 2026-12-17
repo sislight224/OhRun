@@ -33,6 +33,7 @@
         <path fill="currentColor" d="M47 8Q49 35 67 37Q49 39 47 66Q45 39 27 37Q45 35 47 8M75 2l2 7 6 2-6 2-2 7-2-7-6-2 6-2Z"/>
         <circle cx="19" cy="28" r="3" fill="var(--accent)"/>
       </svg>
+      <p class="points"><span id="points"></span><span class="unit"> points</span></p>
     </header>
     <p class="lede">Run the road of light. Move on the beat.</p>
     <div class="destination"><div class="route-label"><span id="world-index"></span><span id="dots" aria-hidden="true"></span></div>
@@ -65,6 +66,7 @@
       <li><kbd>↓</kbd> Slide</li>
       <li class="touch">Swipe to move, tap to jump</li>
       <li class="tip">Keys and prisms open roads. Ringed items give powers.</li>
+      <li class="tip">Every run earns its score as points. Spend them on worlds, characters and music.</li>
     </ul></details>
     <details class="settings">
       <summary>Settings</summary>
@@ -91,6 +93,7 @@
     <h2 id="results-title"></h2>
     <p id="results-score"></p>
     <dl id="results-stats"></dl>
+    <p class="earned"><b id="results-points"></b><span id="results-goal"></span></p>
     <button id="again" class="primary">Run again</button>
     <button id="home">Choose another world</button>
   </section>

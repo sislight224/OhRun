@@ -1,5 +1,7 @@
 # OhRun
 
+**Play it: https://sislight224.github.io/OhRun/**
+
 A rhythm runner for the browser, built with three.js. Run a road of light through six
 fantasy worlds in space, and jump, slide and switch lanes on the beat.
 
@@ -25,6 +27,13 @@ dodge the obstacle, which follows half a beat later.
 A well-timed press lights up the road: a great hit sends out a small ripple, and a perfect
 one a wide ripple, a star, music notes and a chime in tune with the song. Every eighth
 perfect hit in a row sends a wave of light down the road.
+
+## Unlocking
+
+Two worlds, two characters and two tracks are open from the start. Every run earns its score
+as points, even if your light goes out, and points unlock the rest. Locked ones can be seen
+and heard in the menu first. A world's own theme comes with the world; unlocking a track lets
+you play it anywhere. Prices are in `src/unlocks.js`.
 
 ## Side roads
 
@@ -74,6 +83,7 @@ Items in a ring give you a power. Most wait on the safe lane; gifts are one lane
 | `src/terrain.js` | Wild terrain: where it goes, and the bending of the road |
 | `src/toys.js` | Fun items: what they do, how long they last, where they go |
 | `src/rules.js` | Timing windows, damage, points, jump height |
+| `src/unlocks.js` | What is open from the start, and what the rest costs |
 | `src/sim.js` | Game rules, with no graphics or sound |
 | `src/audio.js` | Playback, sound effects, and the clock everything follows |
 | `src/gfx/` | Worlds, road, runner, particles, camera |

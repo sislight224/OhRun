@@ -155,6 +155,12 @@ export class Stage {
     }
   }
 
+  /** Something was unlocked. */
+  celebrate() {
+    this.react({ type: 'judge', grade: 'perfect', action: 'jump', streak: 8, big: true });
+    this.react({ type: 'tier' });
+  }
+
   render(dt, t, sim, levels, inMenu) {
     const beat = t / this.score.spb;
     const section = sectionAt(this.score.sections, beat);

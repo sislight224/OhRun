@@ -251,3 +251,28 @@ summary:hover, details[open] summary { color: white; }
   .world p, #world-music { font-size: 14px; }
   .settings { margin-top: -5px; }
 }
+
+/* Points and locks */
+.points { margin-left: auto; display: flex; align-items: center; padding: 7px 14px; border: 1px solid var(--line); border-radius: 99px; background: #10142ee3; font: 800 18px/1 var(--text); color: var(--paper); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.points .glyph { color: var(--star); vertical-align: 0; }
+.points .unit { color: var(--soft); font-weight: 500; white-space: pre; }
+#dots .locked { background: none; box-shadow: none; outline: 1px solid #b4bbe6a0; outline-offset: -1px; }
+#dots b.locked { outline-color: var(--accent); }
+#run { min-height: 56px; display: flex; align-items: center; justify-content: center; }
+#run .glyph { flex: none; }
+#run span { display: flex; flex-direction: column; gap: 4px; text-align: left; min-width: 0; }
+#run small { font-size: 15px; font-weight: 500; }
+#run.locked, #run.locked:hover { background: #1d2242; color: var(--paper); border-color: var(--line); box-shadow: none; cursor: default; }
+#run.locked .glyph { color: var(--star); }
+#run.locked:active { transform: none; }
+#run.locked.show { animation: refuse 0.3s; }
+@keyframes refuse { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+.earned { display: flex; flex-direction: column; gap: 2px; margin: -4px 0 6px; }
+.earned b { color: var(--star); font-size: 21px; font-variant-numeric: tabular-nums; }
+.earned span { color: var(--soft); }
+@media (max-aspect-ratio: 1/1), (max-height: 730px), (max-width: 900px) {
+  .points .unit { display: none; }
+  .points { font-size: 17px; padding: 6px 12px; }
+  #run { min-height: 50px; }
+}
+@media (prefers-reduced-motion: reduce) { #run.locked.show { animation: none; } }

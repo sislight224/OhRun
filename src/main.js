@@ -10,6 +10,7 @@ import { UI } from './ui.js';
 import { PLACES } from './gfx/worlds.js';
 import { HEROES } from './gfx/runner.js';
 import { windAt } from './terrain.js';
+import { isOpen, nextGoal, priceOf, unlock } from './unlocks.js';
 
 const save = loadSave();
 const locations = [...SONGS, ...PLACES];
@@ -21,8 +22,18 @@ const library = SONGS.flatMap((s, i) => {
     { id: s.id + '-mix', title: originals[i], score: compileSong(s, { builtIn: true }), speed: s.speed },
   ];
 });
-if (!Object.hasOwn(HEROES, save.hero)) save.hero = 'courier';
-if (!library.some((entry) => entry.id === save.music)) save.music = '';
+if (!Object.hasOwn(HEROES, save.hero) || !isOpen(save, 'hero', save.hero)) save.hero = 'courier';
+if (!library.some((entry) => entry.id === save.music) || !isOpen(save, 'music', save.music)) save.music = '';
+if (!locations.some((l) => l.id === save.world) || !isOpen(save, 'world', save.world)) save.world = locations[0].id;
+
+// Everything that can be chosen. Locked things can be looked at and heard in the menu, so
+// the choice on screen is kept apart from the save, which only ever holds open ones.
+const catalog = [
+  ...locations.map((l) => ({ kind: 'world', id: l.id, name: l.title })),
+  ...Object.entries(HEROES).map(([id, hero]) => ({ kind: 'hero', id, name: hero.name })),
+  ...library.map((entry) => ({ kind: 'music', id: entry.id, name: entry.title })),
+];
+const picked = { world: save.world, hero: save.hero, music: save.music };
 
 const audio = new AudioEngine();
 audio.setVolume(save.volume);
@@ -44,13 +55,17 @@ stage.tilt = save.tilt;
 stage.setHero(save.hero);
 
 let mode = 'boot'; // menu | loading | playing | paused | results
-let world = Math.max(0, locations.findIndex((s) => s.id === save.world));
 let sim;
+let banked = true; // has this run's score been added to the points?
+const standIns = new Set(); // recorded tracks that will not play here
 let ending = null; // seconds left before the results appear
 let request = 0;
 
-const place = () => locations[world];
-const music = () => library.find((entry) => entry.id === (save.music || place().music || place().id));
+const place = () => locations.find((l) => l.id === picked.world);
+const music = () => {
+  const id = picked.music || place().music || place().id;
+  return library.find((entry) => entry.id === (standIns.has(id) ? id + '-mix' : id));
+};
 const score = () => music().score;
 // Notes played for each item's power.
 const JINGLES = {
@@ -64,19 +79,15 @@ function setMode(next) {
 }
 
 // Load a world's music. If its file is missing or the browser cannot decode it
-// (older Safari has no Ogg support), switch that world to its built-in song.
+// (older Safari has no Ogg support), its built-in song stands in for it.
 async function loadMusic(entry) {
   try {
     return await audio.load(entry.score);
   } catch (error) {
     if (!entry.score.track) throw error;
     console.warn('Using the built-in song instead.', error);
-    const fallback = library.find((item) => item.id === entry.id + '-mix');
-    if (music() === entry) {
-      save.music = fallback.id;
-      document.getElementById('music').value = save.music;
-    }
-    return audio.load(fallback.score);
+    standIns.add(entry.id);
+    return audio.load(library.find((item) => item.id === entry.id + '-mix').score);
   }
 }
 
@@ -115,8 +126,46 @@ async function preview() {
   } else if (audio.running) playMusic(buffer, audio.clock.t, 0.45, 1.2);
 }
 
+const describe = (x) => ({ ...x, price: priceOf(x.kind, x.id), open: isOpen(save, x.kind, x.id) });
+
+// The first locked thing on screen: that is what the main button offers.
+function offer() {
+  const kind = ['world', 'hero', 'music'].find((k) => !isOpen(save, k, picked[k]));
+  return kind && describe(catalog.find((x) => x.kind === kind && x.id === picked[kind]));
+}
+
 function refreshMenu() {
-  ui.showWorld(place(), score(), save.best[bestKey()], world, locations.length);
+  ui.showWorld(place(), score(), save.best[bestKey()], locations.map((l) => ({ here: l === place(), open: isOpen(save, 'world', l.id) })));
+  ui.showShop(catalog.map(describe), save.points, offer());
+}
+
+// Remember a choice, if it is one the player may keep.
+function pick(kind, id) {
+  picked[kind] = id;
+  if (!isOpen(save, kind, id)) return;
+  save[kind] = id;
+  writeSave(save);
+}
+
+// The main button: start a run, or unlock what is on screen.
+function go() {
+  const wanted = offer();
+  if (!wanted) return startRun();
+  if (!unlock(save, wanted.kind, wanted.id)) return ui.refuse();
+  pick(wanted.kind, wanted.id); // saves the purchase too
+  audio.unlock();
+  audio.toy(JINGLES.jackpot);
+  stage.celebrate();
+  refreshMenu();
+}
+
+// Every run pays its score once, however it ends.
+function bank() {
+  if (banked || sim.auto) return 0;
+  banked = true;
+  save.points += sim.score;
+  writeSave(save);
+  return sim.score;
 }
 
 function openMenu() {
@@ -128,9 +177,7 @@ function openMenu() {
 }
 
 function chooseWorld(step) {
-  world = (world + step + locations.length) % locations.length;
-  save.world = place().id;
-  writeSave(save);
+  pick('world', locations[(locations.indexOf(place()) + step + locations.length) % locations.length].id);
   audio.click();
   openMenu();
 }
@@ -151,6 +198,7 @@ async function startRun() {
   // No waiting from here on: a frame in between would play the new run at the menu's song time.
   ending = null;
   begin(save.difficulty, { onEvent, luck: Math.random });
+  banked = false;
   ui.startRun(score(), sim);
   if (buffer && audio.ctx) playMusic(buffer, 0);
   else audio.clock.startSilent(-0.5);
@@ -186,7 +234,9 @@ function showResults() {
     writeSave(save);
   }
   audio.stopSource(1.5);
-  ui.showResults(r, isBest, previous);
+  const earned = bank();
+  const goal = nextGoal(save, catalog);
+  ui.showResults(r, isBest, previous, { earned, points: save.points, goal: goal && describe(goal) });
   setMode('results');
 }
 
@@ -208,22 +258,21 @@ for (const entry of library) document.getElementById('music').add(new Option(ent
 
 ui.bind({
   hero(id) {
-    save.hero = id;
+    pick('hero', id);
     stage.setHero(id);
-    writeSave(save);
+    refreshMenu();
   },
   music(id) {
-    save.music = id;
-    writeSave(save);
+    pick('music', id);
     openMenu();
   },
   prev: () => chooseWorld(-1),
   next: () => chooseWorld(1),
-  run: startRun,
+  run: go,
   pause,
   resume,
-  restart: startRun,
-  quit: openMenu,
+  restart() { bank(); startRun(); },
+  quit() { bank(); openMenu(); },
   again: startRun,
   home: openMenu,
   difficulty(value) {
@@ -246,9 +295,9 @@ bindInput(stage.renderer.domElement, {
     const i = DIFFICULTIES.indexOf(save.difficulty) + step;
     if (DIFFICULTIES[i]) ui.pickDifficulty(DIFFICULTIES[i]);
   },
-  confirm: () => (mode === 'paused' ? resume() : startRun()),
+  confirm: () => ({ paused: resume, menu: go }[mode] ?? startRun)(),
   pause: () => (mode === 'paused' ? resume() : pause()),
-  back: () => { if (mode === 'results' || mode === 'paused') openMenu(); },
+  back: () => { if (mode === 'results') openMenu(); },
 });
 
 // The first click or key press is what allows the menu music to start.
@@ -290,7 +339,7 @@ requestAnimationFrame(frame);
 
 if (import.meta.env.DEV) {
   window.ohrun = {
-    audio, stage, save,
+    audio, stage, save, picked,
     get sim() { return sim; },
     get mode() { return mode; },
     /** Dev only: jump to a point in the current run, optionally on autopilot. */
