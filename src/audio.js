@@ -11,6 +11,7 @@ export class AudioEngine {
     this.buffers = new Map();
     this.jobs = new Map();
     this.worker = null;
+    this.windNow = 0;
     this.bands = new Float32Array(BANDS);
     this.clock = new Clock(this);
   }
@@ -40,6 +41,21 @@ export class AudioEngine {
       const d = noise.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2;
       this.noise = noise;
+      // Wind: steady noise on a loop, silent until wind() lets it through.
+      const air = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
+      const a = air.getChannelData(0);
+      for (let i = 0; i < a.length; i++) a[i] = Math.random() * 2 - 1;
+      const gust = ctx.createBufferSource();
+      gust.buffer = air;
+      gust.loop = true;
+      this.windTone = ctx.createBiquadFilter();
+      this.windTone.type = 'bandpass';
+      this.windTone.Q.value = 0.8;
+      this.windTone.frequency.value = 300;
+      this.windLevel = ctx.createGain();
+      this.windLevel.gain.value = 0;
+      gust.connect(this.windTone).connect(this.windLevel).connect(this.sfx);
+      gust.start();
     }
     if (this.ctx.state !== 'running') this.ctx.resume();
   }
@@ -186,6 +202,15 @@ export class AudioEngine {
   /** A short run of notes when an item is picked up. */
   toy(notes) {
     notes.forEach((midi, i) => setTimeout(() => this.star(midi), i * 70));
+  }
+
+  /** Wind on wild terrain, 0-1. Cheap to call every frame. */
+  wind(amount) {
+    if (!this.running || (Math.abs(amount - this.windNow) < 0.02 && (amount > 0 || this.windNow === 0))) return;
+    this.windNow = amount;
+    const now = this.ctx.currentTime;
+    this.windLevel.gain.setTargetAtTime(amount * 0.38, now, 0.25);
+    this.windTone.frequency.setTargetAtTime(300 + amount * 500, now, 0.25);
   }
 
   smash() { this.thump(0.8, 420, 1.1); }

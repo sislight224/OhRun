@@ -73,6 +73,14 @@ export function angles(stretches, beat, tilt = 1) {
   return { pitch, roll };
 }
 
+/** How hard the wind blows at a beat, 0-1: the further the road leans, the stronger. */
+export function windAt(stretches, beat, tilt = 1) {
+  const { pitch, roll } = angles(stretches, beat, tilt);
+  const lean = Math.min(1, 1 - Math.cos(pitch) * Math.cos(roll));
+  const draught = stretches.reduce((most, s) => (s.type === 'canyon' ? Math.max(most, 0.35 * within(s, beat)) : most), 0);
+  return Math.max(lean, draught);
+}
+
 export const STEP = 3.5; // road length between samples
 export const BEHIND = 4; // samples behind the runner
 export const SAMPLES = 50;

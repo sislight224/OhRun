@@ -41,9 +41,8 @@ export class UI {
       $(id).addEventListener('input', () => { show(); change(Number($(id).value)); });
       show();
     };
-    // On a short screen the sliders open below the fold.
-    const settings = document.querySelector('#menu details');
-    settings.addEventListener('toggle', () => settings.open && settings.scrollIntoView({ block: 'end' }));
+    // On a short screen these open below the fold.
+    for (const d of document.querySelectorAll('#menu details')) d.addEventListener('toggle', () => d.open && d.scrollIntoView({ block: 'nearest' }));
     slider('tilt', Math.round(save.tilt * 100), (v) => `${v}%`, (v) => on.tilt(v / 100));
     slider('brightness', Math.round(save.brightness * 100), (v) => `${v}%`, (v) => on.brightness(v / 100));
     slider('glow', Math.round(save.glow * 100), (v) => `${v}%`, (v) => on.glow(v / 100));

@@ -37,7 +37,7 @@ item, the road carries on as normal.
 Now and then the road leaves the flat: straight up a cliff and over the top, along a vertical
 wall, through a canyon, or around in a corkscrew. Lanes and timing stay the same, and no
 arrows wait where the top of a climb hides them. The Tilt slider under Settings softens it;
-at 0% the road stays level.
+at 0% the road stays level. The wind picks up as the road leans.
 
 ## Weather
 

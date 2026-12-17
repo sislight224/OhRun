@@ -6,7 +6,7 @@ import { Sim } from '../src/sim.js';
 import { WINDOWS } from '../src/rules.js';
 import { routeOffset } from '../src/routes.js';
 import { SURPRISES, TOYS } from '../src/toys.js';
-import { Path, SAMPLES, STEP, TERRAIN, angles, terrainQuiet } from '../src/terrain.js';
+import { Path, SAMPLES, STEP, TERRAIN, angles, terrainQuiet, windAt } from '../src/terrain.js';
 
 // Every world with its recorded track and with its built-in stand-in.
 const courses = [false, true].flatMap((builtIn) => SONGS.flatMap((song) => DIFFICULTIES.map((difficulty) => {
@@ -285,4 +285,13 @@ test('the runner always stands at the origin, and bending keeps distances', () =
   const top = path.place({ x: 0, y: 0, z: -110 });
   const below = path.place({ x: 0, y: 0, z: -100 });
   assert.ok(top.y - below.y > 9.9, 'from the ground, the wall goes up');
+});
+
+test('wind blows on walls and in canyons, and is still on level road', () => {
+  const list = [{ type: 'climb', from: 10, to: 32, side: 1 }, { type: 'wallrun', from: 46, to: 60, side: -1 }, { type: 'twist', from: 74, to: 96, side: 1 }, { type: 'canyon', from: 110, to: 130, side: 1 }];
+  for (const beat of [0, 40, 68, 103, 140]) assert.ok(windAt(list, beat) < 1e-9, `still at ${beat}`);
+  for (const beat of [20, 53, 85]) assert.ok(windAt(list, beat) > 0.85, `blowing at ${beat}`);
+  assert.ok(windAt(list, 120) > 0.3 && windAt(list, 120) < 0.5);
+  assert.equal(windAt(list, 20, 0), 0);
+  for (let b = 0; b < 140; b += 0.1) assert.ok(windAt(list, b) >= 0 && windAt(list, b) <= 1);
 });

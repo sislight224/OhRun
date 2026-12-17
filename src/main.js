@@ -9,6 +9,7 @@ import { UI } from './ui.js';
 
 import { PLACES } from './gfx/worlds.js';
 import { HEROES } from './gfx/runner.js';
+import { windAt } from './terrain.js';
 
 const save = loadSave();
 const locations = [...SONGS, ...PLACES];
@@ -273,6 +274,7 @@ function frame(now) {
     ui.update(sim);
     if (ending !== null && (ending -= dt) <= 0) showResults();
   }
+  audio.wind(mode === 'playing' && !sim.dead ? windAt(sim.chart.terrain, audio.clock.t / score().spb, stage.tilt) : 0);
   stage.render(dt, audio.clock.t, sim, audio.levels(audio.clock.t / score().spb), mode === 'menu');
 }
 
