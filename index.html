@@ -7,8 +7,8 @@
   <meta name="description" content="A rhythm runner on a road of light. Jump, slide and switch lanes on the beat.">
   <title>OhRun</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1038'/%3E%3Cpath d='M16 4l3.5 8.3 9 .8-6.800 5.900 2.100 8.800L16 23.100 8.200 27.800l2.100-8.800L3.500 13.100l9-.8z' fill='%23ffe9a0'/%3E%3C/svg%3E">
-  <script type="module" crossorigin src="./assets/index-B4xmQcvs.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-CmZa0o-Y.css">
+  <script type="module" crossorigin src="./assets/index-ZERJox9m.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-BUN2JIrT.css">
 </head>
 <body data-mode="boot">
   <canvas id="view" aria-label="Game view"></canvas>
@@ -34,6 +34,7 @@
         <path fill="currentColor" d="M47 8Q49 35 67 37Q49 39 47 66Q45 39 27 37Q45 35 47 8M75 2l2 7 6 2-6 2-2 7-2-7-6-2 6-2Z"/>
         <circle cx="19" cy="28" r="3" fill="var(--accent)"/>
       </svg>
+      <p class="points"><span id="points"></span><span class="unit"> points</span></p>
     </header>
     <p class="lede">Run the road of light. Move on the beat.</p>
     <div class="destination"><div class="route-label"><span id="world-index"></span><span id="dots" aria-hidden="true"></span></div>
@@ -66,6 +67,7 @@
       <li><kbd>↓</kbd> Slide</li>
       <li class="touch">Swipe to move, tap to jump</li>
       <li class="tip">Keys and prisms open roads. Ringed items give powers.</li>
+      <li class="tip">Every run earns its score as points. Spend them on worlds, characters and music.</li>
     </ul></details>
     <details class="settings">
       <summary>Settings</summary>
@@ -92,6 +94,7 @@
     <h2 id="results-title"></h2>
     <p id="results-score"></p>
     <dl id="results-stats"></dl>
+    <p class="earned"><b id="results-points"></b><span id="results-goal"></span></p>
     <button id="again" class="primary">Run again</button>
     <button id="home">Choose another world</button>
   </section>
