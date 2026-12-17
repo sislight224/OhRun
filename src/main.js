@@ -161,7 +161,10 @@ function onEvent(e) {
   stage.react(e);
   ui.react(e);
   if (e.type === 'orb') audio.star(e.orb.midi + (e.orb.gem ? 12 : 0));
-  else if (e.type === 'item') [72, 79, 84].forEach((m) => audio.star(m));
+  else if (e.type === 'judge') {
+    // In tune with the song: the star nearest to this moment carries its melody.
+    if (e.grade === 'perfect') audio.chime(sim.chart.orbs.reduce((a, b) => (Math.abs(b.t - e.t) < Math.abs(a.t - e.t) ? b : a)).midi, e.big);
+  } else if (e.type === 'item') [72, 79, 84].forEach((m) => audio.star(m));
   else if (e.type === 'toy') audio.toy(JINGLES[e.power]);
   else if (e.type === 'smash') audio.smash();
   else if (e.type === 'pop') audio.toy([79, 72]);

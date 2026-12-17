@@ -295,3 +295,22 @@ test('wind blows on walls and in canyons, and is still on level road', () => {
   assert.equal(windAt(list, 20, 0), 0);
   for (let b = 0; b < 140; b += 0.1) assert.ok(windAt(list, b) >= 0 && windAt(list, b) <= 1);
 });
+
+test('perfect hits in a row build a streak that anything less breaks', () => {
+  const { score, chart } = courses[1];
+  const run = (shift) => {
+    const events = [];
+    const sim = powerless(new Sim(chart, score, { onEvent: (e) => e.type === 'judge' && events.push(e) }));
+    const steps = idealRoute(chart, () => 'main').map((s, i) => ({ ...s, t: s.t + (s.action ? shift(i) : 0) })).sort((a, b) => a.t - b.t);
+    for (const s of steps) {
+      while (!s.action && sim.lane !== s.lane) sim.press(s.lane < sim.lane ? 'left' : 'right', s.t);
+      if (s.action) sim.press(s.action, s.t);
+    }
+    return events;
+  };
+  const clean = run(() => 0);
+  assert.ok(clean.length > 20);
+  clean.forEach((e, i) => { assert.equal(e.streak, i + 1); assert.equal(e.big, (i + 1) % 8 === 0); });
+  const late = run(() => 0.08);
+  assert.ok(late.length > 20 && late.every((e) => e.grade === 'great' && e.streak === 0 && !e.big));
+});

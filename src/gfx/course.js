@@ -27,7 +27,7 @@ void main(){
 }`;
 
 const ROAD_FRAGMENT = /* glsl */`
-uniform vec3 uBase, uAccent, uFog; uniform vec2 uRange, uRock; uniform float uUnits, uPulse, uBranch, uReveal;
+uniform vec3 uBase, uAccent, uFog; uniform vec2 uRange, uRock; uniform vec2 uWave; uniform float uBeat, uUnits, uPulse, uBranch, uReveal;
 varying vec2 vP; varying float vD, vBeat;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
 void main(){
@@ -58,6 +58,8 @@ void main(){
   col = mix(col, uAccent * (0.62 + 0.3 * uPulse), edge);
   float core = 1.0 - smoothstep(0.012, 0.035 + wx, abs(ax - 3.41));
   col += mix(uAccent, vec3(1.0), 0.55) * core * nearDetail * (0.65 + 0.4 * isBar);
+  float wave = vBeat - uBeat - uWave.x;
+  col += uAccent * uWave.y * exp(-wave * wave * 2.0);
   col = mix(col, uFog, smoothstep(45.0, 160.0, vD) * 0.85);
   // Over rock the glass thins, so the ground shows through.
   float rock = smoothstep(uRock.x + 0.5, uRock.x + 3.0, vBeat) * (1.0 - smoothstep(uRock.y - 3.0, uRock.y - 0.5, vBeat));
@@ -88,7 +90,7 @@ export class Course {
     this.shared = { uBeat: { value: 0 }, uUnits: { value: 12 }, uCenter: { value: new THREE.Vector2() }, uFog: { value: new THREE.Color() }, uRock: this.cliff.uniforms.uRange, uPath: shared.uPath, uRoll: shared.uRoll };
     this.roads = [0, 1, 1].map((branch) => {
       const uniforms = {
-        ...this.shared, uPulse: shared.uPulse, uBend: shared.uBend,
+        ...this.shared, uPulse: shared.uPulse, uWave: shared.uWave, uBend: shared.uBend,
         uBase: { value: new THREE.Color() }, uAccent: { value: new THREE.Color() },
         uShape: { value: new THREE.Vector2() }, uRange: { value: new THREE.Vector2(...NOWHERE) },
         uBranch: { value: branch }, uReveal: { value: 0 },
@@ -258,10 +260,13 @@ export class Course {
       const move = c.from !== c.to;
       const turn = { left: Math.PI / 2, right: -Math.PI / 2, jump: 0, slide: Math.PI }[c.action];
       const near = Math.max(0, 1 - Math.abs(c.t - t) / (score.spb * 1.2));
+      // An arrow hit well lights up and swells as it leaves.
+      const struck = sim.judged[i] === 'perfect' ? 1 : sim.judged[i] === 'great' ? 0.5 : 0;
+      const swell = 1 + 0.45 * struck * smooth((z + 1) / 6);
       for (const lane of move ? [c.from] : [0, 1, 2]) {
         // Stretched along the road so the arrow still reads at a low camera angle.
-        const k = this.put(this.runes, laneX(lane) + p.x, 0.03 + p.y, z, turn, move ? 1.8 : 1, 1, move ? 1 : 1.8);
-        this.tint(this.runes, k, ACTION_COLORS[move ? 'move' : c.action], sim.judged[i] ? 1.15 : 0.8 + near * 0.25);
+        const k = this.put(this.runes, laneX(lane) + p.x, 0.03 + p.y, z, turn, (move ? 1.8 : 1) * swell, 1, (move ? 1 : 1.8) * swell);
+        this.tint(this.runes, k, ACTION_COLORS[move ? 'move' : c.action], sim.judged[i] ? 1.15 + 0.3 * struck : 0.8 + near * 0.25);
       }
     });
 

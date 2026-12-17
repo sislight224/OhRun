@@ -22,6 +22,10 @@ fantasy worlds in space, and jump, slide and switch lanes on the beat.
 Arrows on the road sit exactly on the beat. Act as you cross one and you both score and
 dodge the obstacle, which follows half a beat later.
 
+A well-timed press lights up the road: a great hit sends out a small ripple, and a perfect
+one a wide ripple, a star, music notes and a chime in tune with the song. Every eighth
+perfect hit in a row sends a wave of light down the road.
+
 ## Side roads
 
 | Item | What it opens |

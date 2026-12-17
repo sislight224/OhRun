@@ -3,7 +3,7 @@
 // frame times, so results do not depend on the frame rate.
 import {
   COMBO_TIERS, DAMAGE, HEAL, HEDGE_CLEAR, JUMP_BUFFER, MOVE_SECONDS, PARTY_SCORE, POINTS,
-  SLIDE_BEATS, WALL_HALF_WIDTH, WILD_SCORE, WINDOWS, jumpHeight, jumpSeconds, laneX,
+  SLIDE_BEATS, STREAK_STEP, WALL_HALF_WIDTH, WILD_SCORE, WINDOWS, jumpHeight, jumpSeconds, laneX,
 } from './rules.js';
 import { idealRoute } from './chart.js';
 import { routeFrom, routeOffset } from './routes.js';
@@ -39,6 +39,7 @@ export class Sim {
     this.score = 0;
     this.combo = 0;
     this.maxCombo = 0;
+    this.streak = 0; // perfect hits in a row
     this.hits = 0;
     this.smashed = new Set(); // obstacles the player ran into
     this.safeUntil = NEVER;
@@ -193,8 +194,10 @@ export class Sim {
     this.counts[grade]++;
     this.addCombo();
     this.score += POINTS[grade] * this.scaleAt(t);
+    this.streak = grade === 'perfect' ? this.streak + 1 : 0;
     if (grade === 'perfect') this.health = Math.min(100, this.health + HEAL.perfect);
-    this.onEvent({ type: 'judge', grade, action, error: t - this.chart.cues[best].t });
+    const big = this.streak > 0 && this.streak % STREAK_STEP === 0;
+    this.onEvent({ type: 'judge', grade, action, t, streak: this.streak, big, error: t - this.chart.cues[best].t });
     return true;
   }
 
@@ -274,6 +277,7 @@ export class Sim {
       this.hits++;
       this.smashed.add(ref);
       this.combo = 0;
+      this.streak = 0;
       this.safeUntil = t + this.spb;
       this.health = Math.max(0, this.health - this.damage);
       this.onEvent({ type: 'hit', obstacle: ref });

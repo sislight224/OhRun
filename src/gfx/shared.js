@@ -9,6 +9,7 @@ export const shared = {
   uBend: { value: new THREE.Vector2(0, -0.0006) },
   uTime: { value: 0 },
   uPulse: { value: 0 },
+  uWave: { value: new THREE.Vector2() }, // light running down the road: beats ahead, strength
   uPath: { value: new Float32Array(SAMPLES * 4) }, // the bent road, see Path in terrain.js
   uRoll: { value: 0 },
 };

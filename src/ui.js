@@ -146,7 +146,11 @@ export class UI {
   }
 
   react(e) {
-    if (e.type === 'judge') this.say(GRADES[e.grade], e.grade);
+    if (e.type === 'judge') {
+      // A new score multiplier arrives with the same hit, and matters more.
+      if (e.big && performance.now() >= (this.holdUntil || 0)) this.say(`${e.streak} perfect in a row`, 'tier');
+      else this.say(GRADES[e.grade], e.grade);
+    }
     else if (e.type === 'tier') this.say(`Score x${e.multiplier}`, 'tier');
     else if (e.type === 'route') this.say(ROADS[e.route], 'tier');
     else if (e.type === 'terrain') this.say(TERRAIN[e.terrain.type].name, 'tier');

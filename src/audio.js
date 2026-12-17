@@ -199,6 +199,26 @@ export class AudioEngine {
     f.exponentialRampToValueAtTime(20000, now + 0.8);
   }
 
+  /** A quiet bell for a perfect hit, an octave above the melody; a rising one for a milestone. */
+  chime(midi, big) {
+    if (!this.running) return;
+    const { ctx } = this;
+    (big ? [12, 19, 24] : [12]).forEach((up, i) => {
+      const at = ctx.currentTime + i * 0.07;
+      [[1, 0.11, 0.45], [2.76, 0.025, 0.2]].forEach(([ratio, volume, seconds]) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.frequency.value = 440 * 2 ** ((midi + up - 69) / 12) * ratio;
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.linearRampToValueAtTime(volume, at + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0005, at + seconds);
+        osc.connect(g).connect(this.sfx);
+        osc.start(at);
+        osc.stop(at + seconds);
+      });
+    });
+  }
+
   /** A short run of notes when an item is picked up. */
   toy(notes) {
     notes.forEach((midi, i) => setTimeout(() => this.star(midi), i * 70));

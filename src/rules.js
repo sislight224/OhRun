@@ -20,6 +20,7 @@ export const JUMP_BUFFER = 0.16;
 
 export const POINTS = { perfect: 300, great: 200, good: 100, orb: 50, gem: 400, smash: 100, jackpot: 2000 };
 export const COMBO_TIERS = [15, 40, 80]; // x2, x3, x4
+export const STREAK_STEP = 8; // every so many perfect hits in a row are celebrated
 export const DAMAGE = { easy: 11, normal: 17, hard: 22 };
 export const HEAL = { orb: 1, perfect: 2, gem: 4, calmOrb: 2 };
 export const WILD_SCORE = 2; // everything on the wild road is worth this much more

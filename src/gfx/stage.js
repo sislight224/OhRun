@@ -14,6 +14,7 @@ import { Course } from './course.js';
 import { Dust, Sparks } from './particles.js';
 import { Runner } from './runner.js';
 import { ToyShow } from './toys.js';
+import { HitShow } from './hits.js';
 import { World } from './worlds.js';
 import { ACTION_COLORS, ROUTE_COLORS, TOY_COLORS, shared } from './shared.js';
 
@@ -47,6 +48,7 @@ export class Stage {
     this.heroes = new Map();
     this.setHero('courier');
     this.toys = new ToyShow(this.scene);
+    this.hits = new HitShow(this.scene);
     this.sparks = new Sparks(this.scene);
     this.dust = new Dust(this.scene);
     this.air = new Atmosphere(this.scene);
@@ -134,7 +136,9 @@ export class Stage {
     else if (e.type === 'judge') {
       tint.set(ACTION_COLORS[e.action === 'left' || e.action === 'right' ? 'move' : e.action]);
       at.y = 0.2;
-      this.sparks.burst(at, tint, e.grade === 'perfect' ? 10 : 5, { speed: 4, size: 0.24 });
+      const hex = tint.getHex();
+      this.hits.hit(e.grade, hex, this.runner.root.position, e, this.calm);
+      this.sparks.burst(at, tint, e.grade === 'perfect' ? 14 : 5, { speed: e.grade === 'perfect' ? 5 : 4, size: 0.24 });
     } else if (e.type === 'tier') this.sparks.burst(at, this.world.accent, 20, { speed: 6, size: 0.28, life: 0.9 });
     else if (e.type === 'item') this.sparks.burst(at, tint.set(ROUTE_COLORS[e.junction.routes[0]]), 18, { speed: 5, size: 0.28, life: 0.8 });
     else if (e.type === 'toy') {
@@ -186,6 +190,7 @@ export class Stage {
     this.air.update(dt, { time, distance, beat, level: section.level, world: this.world, shift: center, speed: this.speed, calm: this.calm, upright: this.upright.w > 0.99 });
     this.runner.update(dt, time, beat, sim, t, heading);
     this.toys.update(dt, time, beat, sim, t, this.runner, this.calm);
+    this.hits.update(this.runner.root.position, this.runner.size, this.calm);
     this.dust.uniforms.uDistance.value = distance;
     if (this.power > 0.9 && Math.random() < dt * 14) {
       this.runner.worldCenter(at);
