@@ -20,7 +20,7 @@ export function bindInput(canvas, game) {
 
     // Leave focused controls to the browser.
     const el = document.activeElement;
-    if (el && el !== document.body && el.matches('button, input, summary')) return;
+    if (el && el !== document.body && el.matches('button, input, select, summary')) return;
     if (mode === 'menu') {
       if (action === 'left') game.world(-1);
       else if (action === 'right') game.world(1);

@@ -7,8 +7,22 @@ import { SONGS, compileSong } from './songs.js';
 import { loadSave, writeSave } from './save.js';
 import { UI } from './ui.js';
 
+import { PLACES } from './gfx/worlds.js';
+import { HEROES } from './gfx/runner.js';
+
 const save = loadSave();
-const scores = SONGS.map((s) => compileSong(s));
+const locations = [...SONGS, ...PLACES];
+const originals = ['Firefly Drift', 'Prism Echoes', 'Cinder Rush'];
+const library = SONGS.flatMap((s, i) => {
+  const recording = compileSong(s);
+  return [
+    { id: s.id, title: recording.track.title, score: recording, speed: s.speed },
+    { id: s.id + '-mix', title: originals[i], score: compileSong(s, { builtIn: true }), speed: s.speed },
+  ];
+});
+if (!Object.hasOwn(HEROES, save.hero)) save.hero = 'courier';
+if (!library.some((entry) => entry.id === save.music)) save.music = '';
+
 const audio = new AudioEngine();
 audio.setVolume(save.volume);
 audio.offsetMs = save.offset;
@@ -24,16 +38,24 @@ try {
 }
 
 stage.glow = save.glow;
+stage.brightness = save.brightness;
+stage.tilt = save.tilt;
+stage.setHero(save.hero);
 
 let mode = 'boot'; // menu | loading | playing | paused | results
-let world = Math.max(0, SONGS.findIndex((s) => s.id === save.world));
+let world = Math.max(0, locations.findIndex((s) => s.id === save.world));
 let sim;
 let ending = null; // seconds left before the results appear
 let request = 0;
 
-const song = () => SONGS[world];
-const score = () => scores[world];
-const bestKey = () => `${song().id}:${save.difficulty}`;
+const place = () => locations[world];
+const music = () => library.find((entry) => entry.id === (save.music || place().music || place().id));
+const score = () => music().score;
+// Notes played for each item's power.
+const JINGLES = {
+  magnet: [72, 76, 79, 84], bubble: [79, 83, 86], giant: [60, 64, 67, 72], party: [76, 79, 76, 84], jackpot: [72, 76, 79, 84, 88, 91],
+};
+const bestKey = () => [place().id, music().id === place().id ? null : music().id, save.difficulty].filter(Boolean).join(":");
 
 function setMode(next) {
   mode = next;
@@ -42,14 +64,18 @@ function setMode(next) {
 
 // Load a world's music. If its file is missing or the browser cannot decode it
 // (older Safari has no Ogg support), switch that world to its built-in song.
-async function loadMusic(i) {
+async function loadMusic(entry) {
   try {
-    return await audio.load(scores[i]);
+    return await audio.load(entry.score);
   } catch (error) {
-    if (!scores[i].track) throw error;
+    if (!entry.score.track) throw error;
     console.warn('Using the built-in song instead.', error);
-    scores[i] = compileSong(SONGS[i], { builtIn: true });
-    return audio.load(scores[i]);
+    const fallback = library.find((item) => item.id === entry.id + '-mix');
+    if (music() === entry) {
+      save.music = fallback.id;
+      document.getElementById('music').value = save.music;
+    }
+    return audio.load(fallback.score);
   }
 }
 
@@ -61,8 +87,8 @@ function playMusic(buffer, t, gain = 1, fadeIn = 0) {
 function begin(difficulty, options) {
   const chart = buildChart(score(), difficulty);
   sim = new Sim(chart, score(), options);
-  stage.setWorld(song().id);
-  stage.setChart(chart, score(), song().speed * (difficulty === 'hard' ? 1.12 : 1));
+  stage.setWorld(place().id);
+  stage.setChart(chart, score(), music().speed * (difficulty === 'hard' ? 1.12 : 1));
 }
 
 const autoRoute = (j) => (j.type === 'bonus' ? 'bonus' : forks++ % 2 ? 'left' : 'right');
@@ -80,10 +106,10 @@ function attract() {
 async function preview() {
   const mine = ++request;
   const wanted = score();
-  const buffer = await loadMusic(world).catch(() => null);
+  const buffer = await loadMusic(music()).catch(() => null);
   if (!buffer || mine !== request || mode !== 'menu') return;
   if (score() !== wanted) {
-    ui.showWorld(song(), score(), save.best[bestKey()]);
+    ui.showWorld(place(), score(), save.best[bestKey()]);
     attract(); // the course must match the stand-in song
   } else if (audio.running) playMusic(buffer, audio.clock.t, 0.45, 1.2);
 }
@@ -92,13 +118,13 @@ function openMenu() {
   setMode('menu');
   ending = null;
   if (audio.ctx) audio.ctx.resume();
-  ui.showWorld(song(), score(), save.best[bestKey()]);
+  ui.showWorld(place(), score(), save.best[bestKey()]);
   attract();
 }
 
 function chooseWorld(step) {
-  world = (world + step + SONGS.length) % SONGS.length;
-  save.world = song().id;
+  world = (world + step + locations.length) % locations.length;
+  save.world = place().id;
   writeSave(save);
   audio.click();
   openMenu();
@@ -110,21 +136,19 @@ async function startRun() {
   setMode('loading');
   let buffer = null;
   try {
-    buffer = await loadMusic(world);
+    buffer = await loadMusic(music());
   } catch (error) {
     console.error('Could not load any music; playing without sound.', error);
   }
   if (mine !== request) return;
+  if (buffer && audio.ctx) await audio.ctx.resume();
+  if (mine !== request) return;
+  // No waiting from here on: a frame in between would play the new run at the menu's song time.
   ending = null;
-  begin(save.difficulty, { onEvent });
+  begin(save.difficulty, { onEvent, luck: Math.random });
   ui.startRun(score(), sim);
-  if (buffer && audio.ctx) {
-    await audio.ctx.resume();
-    if (mine !== request) return;
-    playMusic(buffer, 0);
-  } else {
-    audio.clock.startSilent(-0.5);
-  }
+  if (buffer && audio.ctx) playMusic(buffer, 0);
+  else audio.clock.startSilent(-0.5);
   setMode('playing');
 }
 
@@ -133,6 +157,9 @@ function onEvent(e) {
   ui.react(e);
   if (e.type === 'orb') audio.star(e.orb.midi + (e.orb.gem ? 12 : 0));
   else if (e.type === 'item') [72, 79, 84].forEach((m) => audio.star(m));
+  else if (e.type === 'toy') audio.toy(JINGLES[e.power]);
+  else if (e.type === 'smash') audio.smash();
+  else if (e.type === 'pop') audio.toy([79, 72]);
   else if (e.type === 'move' || e.type === 'slide' || e.type === 'jump') audio.whoosh();
   else if (e.type === 'hit') audio.hit();
   else if (e.type === 'dead') {
@@ -168,7 +195,20 @@ async function resume() {
   setMode('playing');
 }
 
+for (const [id, hero] of Object.entries(HEROES)) document.getElementById('hero').add(new Option(hero.name, id));
+for (const entry of library) document.getElementById('music').add(new Option(entry.title, entry.id));
+
 ui.bind({
+  hero(id) {
+    save.hero = id;
+    stage.setHero(id);
+    writeSave(save);
+  },
+  music(id) {
+    save.music = id;
+    writeSave(save);
+    openMenu();
+  },
   prev: () => chooseWorld(-1),
   next: () => chooseWorld(1),
   run: startRun,
@@ -181,8 +221,10 @@ ui.bind({
   difficulty(value) {
     save.difficulty = value;
     writeSave(save);
-    ui.showWorld(song(), score(), save.best[bestKey()]);
+    ui.showWorld(place(), score(), save.best[bestKey()]);
   },
+  tilt(v) { save.tilt = v; stage.tilt = v; writeSave(save); },
+  brightness(v) { save.brightness = v; stage.brightness = v; writeSave(save); },
   glow(v) { save.glow = v; stage.glow = v; writeSave(save); },
   volume(v) { save.volume = v; audio.setVolume(v); writeSave(save); },
   offset(ms) { save.offset = ms; audio.offsetMs = ms; writeSave(save); },
@@ -244,8 +286,8 @@ if (import.meta.env.DEV) {
     get mode() { return mode; },
     /** Dev only: jump to a point in the current run, optionally on autopilot. */
     async jumpTo(t, auto = true, route = () => 'main') {
-      playMusic(await loadMusic(world), t);
-      sim = new Sim(sim.chart, score(), { auto, autoRoute: route, startTime: t, onEvent });
+      playMusic(await loadMusic(music()), t);
+      sim = new Sim(sim.chart, score(), { auto, autoRoute: route, startTime: t, onEvent, luck: Math.random });
       stage.setChart(sim.chart, score(), stage.speed);
     },
   };

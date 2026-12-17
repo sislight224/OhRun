@@ -3,7 +3,9 @@
 import * as THREE from 'three';
 import { LANE_WIDTH, laneX } from '../rules.js';
 import { RAMP, routeOffset, routeShape } from '../routes.js';
-import { ACTION_COLORS, BEND, ROUTE_COLORS, VIEW, build, crystal, instanced, part, shared, worldMaterial } from './shared.js';
+import { Cliff } from './cliff.js';
+import { ACTION_COLORS, BEND, ON_PATH, PLACE_ON_PATH, ROUTE_COLORS, VIEW, build, crystal, instanced, part, shared, starGeometry, worldMaterial } from './shared.js';
+import { TOY_GEOMETRY } from './toys.js';
 
 const dummy = new THREE.Object3D();
 const color = new THREE.Color();
@@ -14,18 +16,18 @@ const NOWHERE = [1e8, 1e8];
 
 // Roads bend away from the main line and back between the beats in uRange. The
 // curve here must match routeOffset() in routes.js.
-const ROAD_VERTEX = `
+const ROAD_VERTEX = `${ON_PATH}
 uniform vec2 uBend, uCenter, uShape, uRange; uniform float uBeat, uUnits; varying vec2 vP; varying float vD, vBeat;
 void main(){
   vec4 w = modelMatrix * vec4(position, 1.0); vP = vec2(w.x, -w.z); vBeat = uBeat + vP.y / uUnits;
   float k = smoothstep(uRange.x, uRange.x + ${RAMP.toFixed(1)}, vBeat) * (1.0 - smoothstep(uRange.y - ${RAMP.toFixed(1)}, uRange.y, vBeat));
   w.xy += uShape * k - uCenter;
-  vec4 mvPosition = viewMatrix * w; ${BEND} vD = -mvPosition.z;
+  vec4 mvPosition = viewMatrix * vec4(onPath(w.xyz), 1.0); ${BEND} vD = -mvPosition.z;
   gl_Position = projectionMatrix * mvPosition;
 }`;
 
 const ROAD_FRAGMENT = /* glsl */`
-uniform vec3 uBase, uAccent, uFog; uniform vec2 uRange; uniform float uUnits, uPulse, uBranch, uReveal;
+uniform vec3 uBase, uAccent, uFog; uniform vec2 uRange, uRock; uniform float uUnits, uPulse, uBranch, uReveal;
 varying vec2 vP; varying float vD, vBeat;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
 void main(){
@@ -41,11 +43,25 @@ void main(){
   float isBar = step(mod(floor(vBeat + 0.5), 4.0), 0.5);
   // beat lines fade out with distance instead of shimmering
   lit += smoothstep(0.05 + 0.04 * isBar + wy, 0.05 + 0.04 * isBar, toBeat) * (0.14 + 0.24 * isBar) * step(ax, 3.4) * smoothstep(70.0, 25.0, vP.y);
+  // Bevels travel with the chart. Fade fine detail before it becomes subpixel.
+  float nearDetail = 1.0 - smoothstep(12.0, 48.0, vD);
+  float seam = (fract(vBeat * 2.0 + 0.5) - 0.5) * uUnits * 0.5;
+  float bevel = 1.0 - smoothstep(0.012, 0.075 + wy, abs(seam));
+  col *= 1.0 - 0.55 * bevel * nearDetail;
+  col += uAccent * 0.085 * bevel * nearDetail * smoothstep(0.0, 0.04 + wy, seam);
+  // Skylight on the glass and a soft spill from the illuminated rails.
+  float gloss = exp(-0.55 * ax * ax) * smoothstep(-6.0, 22.0, vP.y);
+  col += uFog * gloss * 0.45;
+  col += uAccent * exp(-3.8 * abs(ax - 3.36)) * (0.22 + 0.12 * uPulse);
   float edge = smoothstep(3.36 - wx, 3.36, ax);
   col += uAccent * lit * (0.55 + 0.3 * uPulse);
   col = mix(col, uAccent * (0.62 + 0.3 * uPulse), edge);
+  float core = 1.0 - smoothstep(0.012, 0.035 + wx, abs(ax - 3.41));
+  col += mix(uAccent, vec3(1.0), 0.55) * core * nearDetail * (0.65 + 0.4 * isBar);
   col = mix(col, uFog, smoothstep(45.0, 160.0, vD) * 0.85);
-  float a = mix(0.86, 0.97, max(edge, min(1.0, lit)));
+  // Over rock the glass thins, so the ground shows through.
+  float rock = smoothstep(uRock.x + 0.5, uRock.x + 3.0, vBeat) * (1.0 - smoothstep(uRock.y - 3.0, uRock.y - 0.5, vBeat));
+  float a = mix(mix(0.86, 0.45, rock), 0.97, max(edge, min(1.0, lit)));
   gl_FragColor = vec4(col, a * smoothstep(152.0, 115.0, vP.y) * shown);
 }`;
 
@@ -61,25 +77,15 @@ void main(){
   gl_FragColor = vec4(vColor * (0.5 + 0.6 * max(g, frame * 0.6)), a);
 }`;
 
-function starGeometry(outer, inner, depth) {
-  const s = new THREE.Shape();
-  for (let i = 0; i < 10; i++) {
-    const r = i % 2 ? inner : outer;
-    const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
-    s[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r);
-  }
-  s.closePath();
-  return new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.07, bevelSegments: 1 }).translate(0, 0, -depth / 2);
-}
-
 export class Course {
   constructor(scene) {
     this.group = new THREE.Group();
     scene.add(this.group);
 
     // The main road, plus two more for side roads.
+    this.cliff = new Cliff(scene);
     const plane = new THREE.PlaneGeometry(7, VIEW + 12, 1, 150).rotateX(-Math.PI / 2).translate(0, 0, -(VIEW - 12) / 2);
-    this.shared = { uBeat: { value: 0 }, uUnits: { value: 12 }, uCenter: { value: new THREE.Vector2() }, uFog: { value: new THREE.Color() } };
+    this.shared = { uBeat: { value: 0 }, uUnits: { value: 12 }, uCenter: { value: new THREE.Vector2() }, uFog: { value: new THREE.Color() }, uRock: this.cliff.uniforms.uRange, uPath: shared.uPath, uRoll: shared.uRoll };
     this.roads = [0, 1, 1].map((branch) => {
       const uniforms = {
         ...this.shared, uPulse: shared.uPulse, uBend: shared.uBend,
@@ -96,17 +102,17 @@ export class Course {
     });
 
     this.runes = instanced(new THREE.PlaneGeometry(1.95, 1.95).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
-      uniforms: { uBend: shared.uBend }, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
-      vertexShader: `uniform vec2 uBend; varying vec2 vUv; varying vec3 vColor; varying float vD;
-        void main(){ vUv = uv; vColor = instanceColor; vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0); ${BEND} vD = -mvPosition.z; gl_Position = projectionMatrix * mvPosition; }`,
+      uniforms: { uBend: shared.uBend, uPath: shared.uPath, uRoll: shared.uRoll }, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
+      vertexShader: `${ON_PATH} uniform vec2 uBend; varying vec2 vUv; varying vec3 vColor; varying float vD;
+        void main(){ vUv = uv; vColor = instanceColor; vec4 mvPosition = viewMatrix * vec4(onPath((instanceMatrix * vec4(position, 1.0)).xyz), 1.0); ${BEND} vD = -mvPosition.z; gl_Position = projectionMatrix * mvPosition; }`,
       fragmentShader: RUNE_FRAGMENT,
     }), 220);
     this.runes.setColorAt(0, color.set(0xffffff));
     this.runes.renderOrder = 2;
 
-    const gem = (rimColor) => worldMaterial({ glow: 0.2, rim: 0.22, rimColor, roughness: 0.35 });
-    const shine = worldMaterial({ glow: 0.42, rim: 0.2, rimColor: 0xffffff, roughness: 0.4 });
-    const decor = worldMaterial({ glow: 0.25, rim: 0.1 });
+    const gem = (rimColor) => worldMaterial({ road: true, glow: 0.2, rim: 0.22, rimColor, roughness: 0.35 });
+    const shine = worldMaterial({ road: true, glow: 0.42, rim: 0.2, rimColor: 0xffffff, roughness: 0.4 });
+    const decor = worldMaterial({ road: true, glow: 0.25, rim: 0.1 });
     this.walls = instanced(wallGeometry(), gem(0xa9ccd6), 110);
     this.hedges = instanced(hedgeGeometry(), gem(0xd8c090), 50);
     this.gates = instanced(gateGeometry(), gem(0xd8a8bc), 50);
@@ -114,6 +120,9 @@ export class Course {
     this.gems = instanced(gemGeometry(), shine, 40);
     this.keys = instanced(keyGeometry(), shine, 4);
     this.prisms = instanced(prismGeometry(), shine, 4);
+    this.toys = Object.fromEntries(Object.entries(TOY_GEOMETRY).map(([type, make]) => [type, instanced(make(), shine, 6)]));
+    this.halos = instanced(new THREE.TorusGeometry(0.95, 0.045, 8, 40), this.basic(), 12); // marks every fun item
+    this.halos.material.color.set(0x9c957f);
     this.rings = instanced(new THREE.TorusGeometry(7.2, 0.1, 8, 72), this.basic(), 30);
     this.arches = instanced(new THREE.TorusGeometry(4.6, 0.12, 8, 48, Math.PI), this.basic(), 30);
     this.equalizer = instanced(crystal(0.2, 1, 5), this.basic(), EQ_PER_SIDE * 2);
@@ -124,7 +133,7 @@ export class Course {
     };
     this.instances = [
       this.runes, this.walls, this.hedges, this.gates, this.stars, this.gems, this.keys, this.prisms,
-      this.rings, this.arches, this.equalizer, ...Object.values(this.decor),
+      this.rings, this.arches, this.equalizer, this.halos, ...Object.values(this.toys), ...Object.values(this.decor),
     ];
     this.group.add(...this.instances);
   }
@@ -132,8 +141,8 @@ export class Course {
   basic() {
     const m = new THREE.MeshBasicMaterial();
     m.onBeforeCompile = (sh) => {
-      sh.uniforms.uBend = shared.uBend;
-      sh.vertexShader = `uniform vec2 uBend;\n${sh.vertexShader}`.replace('#include <project_vertex>', `#include <project_vertex>\n${BEND}\ngl_Position = projectionMatrix * mvPosition;`);
+      Object.assign(sh.uniforms, { uBend: shared.uBend, uPath: shared.uPath, uRoll: shared.uRoll });
+      sh.vertexShader = `uniform vec2 uBend; ${ON_PATH}\n${sh.vertexShader}`.replace('#include <project_vertex>', `#include <project_vertex>\n${PLACE_ON_PATH}\n${BEND}\ngl_Position = projectionMatrix * mvPosition;`);
     };
     m.customProgramCacheKey = () => 'ohrun-basic';
     return m;
@@ -141,6 +150,7 @@ export class Course {
 
   setTheme(world) {
     this.accent = world.accent;
+    this.cliff.setWorld(world);
     this.shared.uFog.value.set(world.theme.fog);
     const main = this.roads[0].uniforms;
     main.uBase.value.set(world.theme.road);
@@ -154,7 +164,7 @@ export class Course {
     this.speed = speed;
     this.units = speed * score.spb; // road length of one beat
     this.shared.uUnits.value = this.units;
-    this.first = { cues: 0, obstacles: 0, orbs: 0, items: 0 };
+    this.first = { cues: 0, obstacles: 0, orbs: 0, items: 0, toys: 0 };
     this.reveal = chart.junctions.map(() => 0); // how far each junction has opened, 0-1
     this.ringTimes = [
       ...score.sections.slice(1).map((s) => ({ t: s.beat * score.spb, beat: s.beat, big: s.level === 3 })),
@@ -198,12 +208,13 @@ export class Course {
   }
 
   /** `center` is how far the runner's road is from the main line. */
-  update(dt, t, sim, levels, center) {
+  update(dt, t, sim, levels, center, path) {
     const { speed, score, chart } = this;
     const beat = t / score.spb;
     this.center = center;
     this.shared.uBeat.value = beat;
     this.shared.uCenter.value.set(center.x, center.y);
+    this.cliff.update(chart, beat, this.units, center, path, this.reveal);
     for (const m of this.instances) m.count = 0;
     chart.junctions.forEach((_, i) => { this.reveal[i] = sim.open[i] ? Math.min(1, this.reveal[i] + dt / 1.2) : 0; });
 
@@ -233,6 +244,14 @@ export class Course {
       this.put(o.type === 'key' ? this.keys : this.prisms, laneX(o.lane) - center.x, o.y + Math.sin(t * 2) * 0.08 - center.y, z, t * 1.3);
     });
 
+    this.visible('toys', t, (o, i, z) => {
+      if (sim.picked[i] || !this.shown(o)) return;
+      const p = this.shift(o);
+      const y = o.y + Math.sin(t * 2 + i) * 0.08 + p.y;
+      this.put(this.toys[o.type], laneX(o.lane) + p.x, y, z, t * 1.1 + i);
+      this.put(this.halos, laneX(o.lane) + p.x, y, z);
+    });
+
     this.visible('cues', t, (c, i, z) => {
       if (!this.shown(c)) return;
       const p = this.shift(c);
@@ -258,7 +277,11 @@ export class Course {
     this.visible('orbs', t, (o, i, z) => {
       if (sim.collected[i] || !this.shown(o)) return;
       const p = this.shift(o);
-      this.put(o.gem ? this.gems : this.stars, laneX(o.lane) + p.x, o.y + p.y, z, t * 1.2 + i * 0.5);
+      // A magnet draws stars in as they come close, to meet the runner where they cross.
+      const pull = sim.has('magnet', o.t) && sim.has('magnet', t) && sim.onRoad(o) ? smooth(1 + z / 20) : 0;
+      const x = laneX(o.lane) + p.x;
+      const y = o.y + p.y;
+      this.put(o.gem ? this.gems : this.stars, x + (sim.xAt(t) - x) * pull, y + (sim.heightAt(t) + 1 - y) * pull, z, t * 1.2 + i * 0.5);
     });
 
     for (const r of this.ringTimes) {

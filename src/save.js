@@ -1,5 +1,5 @@
 const KEY = 'ohrun-save';
-const DEFAULTS = { world: 'meadow', difficulty: 'easy', volume: 0.8, offset: 0, glow: 0.25, best: {} };
+const DEFAULTS = { world: 'meadow', difficulty: 'easy', volume: 0.8, offset: 0, glow: 0.25, brightness: 0.5, tilt: 1, best: {} };
 
 export function loadSave() {
   try {

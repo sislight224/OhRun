@@ -1,12 +1,18 @@
+import { TERRAIN } from './terrain.js';
+import { TOYS } from './toys.js';
+
 const $ = (id) => document.getElementById(id);
 const number = (n) => Math.round(n).toLocaleString('en-US');
 const ROADS = { bonus: 'Bonus road', left: 'Calm road', right: 'Wild road' };
+const POWERS = ['magnet', 'bubble', 'giant', 'party'];
 const GRADES = { perfect: 'Perfect', great: 'Great', good: 'Good' };
 
 export class UI {
   constructor() {
     this.touch = matchMedia('(pointer: coarse)').matches;
     this.shown = {};
+    this.learned = new Set(); // powers already explained
+    $('powers').innerHTML = POWERS.map((p) => `<li data-power="${p}">${TOYS[p].name}<i></i></li>`).join('');
   }
 
   setMode(mode) {
@@ -18,6 +24,10 @@ export class UI {
   }
 
   bind(on, save) {
+    for (const id of ['music', 'hero']) {
+      $(id).value = save[id];
+      $(id).addEventListener('change', () => on[id]($(id).value));
+    }
     for (const id of ['prev', 'next', 'run', 'pause', 'resume', 'restart', 'quit', 'again', 'home']) {
       $(id).addEventListener('click', () => on[id]());
     }
@@ -31,6 +41,11 @@ export class UI {
       $(id).addEventListener('input', () => { show(); change(Number($(id).value)); });
       show();
     };
+    // On a short screen the sliders open below the fold.
+    const settings = document.querySelector('#menu details');
+    settings.addEventListener('toggle', () => settings.open && settings.scrollIntoView({ block: 'end' }));
+    slider('tilt', Math.round(save.tilt * 100), (v) => `${v}%`, (v) => on.tilt(v / 100));
+    slider('brightness', Math.round(save.brightness * 100), (v) => `${v}%`, (v) => on.brightness(v / 100));
     slider('glow', Math.round(save.glow * 100), (v) => `${v}%`, (v) => on.glow(v / 100));
     slider('volume', save.volume * 100, (v) => `${v}%`, (v) => on.volume(v / 100));
     slider('offset', save.offset, (v) => `${v} ms`, on.offset);
@@ -44,7 +59,7 @@ export class UI {
     const seconds = Math.round(score.duration);
     const length = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
     $('world-facts').textContent = `${score.bpm} BPM, ${length}${best ? `. Best ${number(best)}` : ''}`;
-    $('world-music').textContent = score.track ? `Music: ${score.track.title} by ${score.track.artist}` : '';
+    $('world-music').textContent = score.track ? `Music: ${score.track.title} by ${score.track.artist}` : 'OhRun original mix';
   }
 
   startRun(score, sim) {
@@ -54,6 +69,7 @@ export class UI {
     this.lastCue = sim.chart.cues[sim.chart.cues.length - 1].t;
     $('ticks').innerHTML = score.sections.slice(1).map((s) => `<b style="left:${(s.beat / score.totalBeats) * 100}%"></b>`).join('');
     $('judge').className = '';
+    this.tip = null;
     this.update(sim);
   }
 
@@ -77,6 +93,13 @@ export class UI {
       if (v >= 5) $('combo').firstElementChild.textContent = v;
     });
     this.set('multiplier', sim.pointScale, (v) => { $('combo').lastElementChild.textContent = v > 1 ? `combo, score x${v}` : 'combo'; });
+    for (const el of $('powers').children) {
+      const p = el.dataset.power;
+      this.set(p, Math.ceil(sim.powerLeft(p) * 100) / 100, (v) => {
+        el.classList.toggle('on', v > 0);
+        el.lastElementChild.style.transform = `scaleX(${v})`;
+      });
+    }
     this.set('hint', this.hintFor(sim), (v) => { $('hint').textContent = v; });
   }
 
@@ -86,6 +109,10 @@ export class UI {
       return j.type === 'bonus'
         ? `Bonus road ahead. Take the ${j.side < 0 ? 'left' : 'right'} lane to run it.`
         : 'The road splits. Left: calm, heals you. Right: hard, double points.';
+    }
+    if (this.tip) {
+      this.tip.until ??= sim.time + 2.6;
+      if (sim.time < this.tip.until) return this.tip.text;
     }
     const left = this.firstCue - sim.time;
     if (left > 4.5) return 'Follow the stars. They mark the safe lane.';
@@ -97,6 +124,12 @@ export class UI {
     if (e.type === 'judge') this.say(GRADES[e.grade], e.grade);
     else if (e.type === 'tier') this.say(`Score x${e.multiplier}`, 'tier');
     else if (e.type === 'route') this.say(ROADS[e.route], 'tier');
+    else if (e.type === 'terrain') this.say(TERRAIN[e.terrain.type].name, 'tier');
+    else if (e.type === 'toy') {
+      this.say(e.toy.type === 'gift' ? `Surprise: ${TOYS[e.power].name}` : TOYS[e.power].name, 'tier');
+      if (!this.learned.has(e.power)) this.tip = { text: TOYS[e.power].tip };
+      this.learned.add(e.power);
+    } else if (e.type === 'pop') this.say('Bubble popped', 'tier');
     else if (e.type === 'hit') {
       this.say('Ouch', 'hit');
       this.replay($('flash'));
@@ -126,7 +159,7 @@ export class UI {
       : `${number(r.score)} points, ${Math.round(r.progress * 100)}% of the way`;
     const stats = [
       ['On the beat', `${r.counts.perfect + r.counts.great + r.counts.good}/${r.cues}`], ['Perfect', r.counts.perfect],
-      ['Stars', `${r.counts.orb}/${r.orbs}`], ['Gems', r.counts.gem], ['Longest combo', r.maxCombo],
+      ['Stars', `${r.counts.orb}/${r.orbs}`], ['Gems', r.counts.gem], ['Items', `${r.counts.toy}/${r.toys}`], ['Longest combo', r.maxCombo],
     ];
     $('results-stats').innerHTML = stats.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
   }

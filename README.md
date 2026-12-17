@@ -1,6 +1,6 @@
 # OhRun
 
-A rhythm runner for the browser, built with three.js. Run a road of light through three
+A rhythm runner for the browser, built with three.js. Run a road of light through six
 fantasy worlds in space, and jump, slide and switch lanes on the beat.
 
 ## Run it
@@ -32,6 +32,31 @@ dodge the obstacle, which follows half a beat later.
 Every road covers the same stretch of the song and leads back to the main road. Without the
 item, the road carries on as normal.
 
+## Wild terrain
+
+Now and then the road leaves the flat: straight up a cliff and over the top, along a vertical
+wall, through a canyon, or around in a corkscrew. Lanes and timing stay the same, and no
+arrows wait where the top of a climb hides them. The Tilt slider under Settings softens it;
+at 0% the road stays level.
+
+## Weather
+
+Fog banks roll in during calm parts of a song and thin out in the loud ones. The dragon
+breathes mist over the road, the whale spouts, the airships trail vapour and some islands
+puff. Brightness and Glow sliders are under Settings.
+
+## Fun items
+
+Items in a ring give you a power. Most wait on the safe lane; gifts are one lane over.
+
+| Item | What it does |
+| --- | --- |
+| Star magnet | Stars fly to you from every lane for four bars |
+| Bubble | Takes the next hit and keeps your combo |
+| Mushroom | Makes you a giant for two bars: run straight through everything |
+| Star party | Doubles all points for four bars, with star friends dancing along |
+| Gift | A random one of the above, or a jackpot |
+
 ## Where things are
 
 | File | What it does |
@@ -42,6 +67,8 @@ item, the road carries on as normal.
 | `src/music/synth.js` | Turns a built-in song into audio |
 | `src/chart.js` | Places arrows, obstacles and stars from the song |
 | `src/routes.js` | Where side roads open, their shape, and who takes them |
+| `src/terrain.js` | Wild terrain: where it goes, and the bending of the road |
+| `src/toys.js` | Fun items: what they do, how long they last, where they go |
 | `src/rules.js` | Timing windows, damage, points, jump height |
 | `src/sim.js` | Game rules, with no graphics or sound |
 | `src/audio.js` | Playback, sound effects, and the clock everything follows |

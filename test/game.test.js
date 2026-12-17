@@ -5,6 +5,8 @@ import { DIFFICULTIES, buildChart, idealRoute } from '../src/chart.js';
 import { Sim } from '../src/sim.js';
 import { WINDOWS } from '../src/rules.js';
 import { routeOffset } from '../src/routes.js';
+import { SURPRISES, TOYS } from '../src/toys.js';
+import { Path, SAMPLES, STEP, TERRAIN, angles, terrainQuiet } from '../src/terrain.js';
 
 // Every world with its recorded track and with its built-in stand-in.
 const courses = [false, true].flatMap((builtIn) => SONGS.flatMap((song) => DIFFICULTIES.map((difficulty) => {
@@ -19,9 +21,15 @@ const PLANS = {
   'bonus and wild roads': (j) => (j.type === 'bonus' ? 'bonus' : 'right'),
 };
 
+// Take the items' powers away, so a bubble or giant cannot hide an unfair obstacle.
+function powerless(sim) {
+  sim.give = () => {};
+  return sim;
+}
+
 // Plays the ideal route with every cue press shifted by `shift(i)` seconds.
 function play({ score, chart }, plan, shift) {
-  const sim = new Sim(chart, score);
+  const sim = powerless(new Sim(chart, score));
   const steps = idealRoute(chart, plan).map((s, i) => ({ ...s, t: s.t + (s.action ? shift(i) : 0) })).sort((a, b) => a.t - b.t);
   for (const s of steps) {
     while (!s.action && sim.lane !== s.lane) sim.press(s.lane < sim.lane ? 'left' : 'right', s.t);
@@ -40,9 +48,15 @@ for (const course of courses) {
       assert.equal(sim.hits, 0);
       assert.equal(r.counts.perfect, r.cues);
       assert.equal(r.counts.orb, r.orbs);
+      assert.equal(r.counts.toy, r.toys);
       assert.ok(sim.finished);
       assert.equal(r.rank, 'S');
       assert.deepEqual(sim.taken, course.chart.junctions.map(plan));
+
+      const plain = powerless(new Sim(course.chart, course.score, { auto: true, autoRoute: plan }));
+      plain.advance(course.score.duration + 1);
+      assert.equal(plain.hits, 0, 'safe without any powers');
+      assert.equal(plain.counts.orb, r.orbs, 'every star is in reach without a magnet');
     });
 
     test(`${course.name}, ${name}: any press inside the timing window survives`, () => {
@@ -133,4 +147,142 @@ test('an unopened junction changes nothing; a key alone does not force you off',
   other.lane = 1;
   other.resolve({ kind: 'junction', ref: j, t: j.t });
   assert.equal(other.taken[j.index], 'main');
+});
+
+// A sim holding one power from just before the first obstacle of a kind.
+function holding(type, options) {
+  const { chart, score } = courses[1];
+  const events = [];
+  const sim = new Sim(chart, score, { onEvent: (e) => events.push(e), ...options });
+  sim.timeline = sim.timeline.filter((e) => e.kind !== 'toy');
+  sim.give({ type }, 0);
+  return { sim, chart, score, events, count: (name) => events.filter((e) => e.type === name).length };
+}
+
+test('every course has fun items, spaced out and clear of junctions', () => {
+  for (const { chart, name } of courses) {
+    const main = chart.toys.filter((x) => !x.route);
+    assert.ok(main.length >= 5, `${name}: ${main.length}`);
+    assert.ok(new Set(chart.toys.map((x) => x.type)).size >= 4, name);
+    main.forEach((toy, i) => {
+      assert.ok(TOYS[toy.type] && toy.lane >= 0 && toy.lane <= 2);
+      if (i) assert.ok(toy.beat - main[i - 1].beat >= 20);
+      for (const j of chart.junctions) assert.ok(Math.abs(toy.beat - j.item.beat) >= 5 && Math.abs(toy.beat - j.from) >= 4);
+    });
+  }
+});
+
+test('a bubble takes one hit and keeps the combo', () => {
+  const { sim, chart, events, count } = holding('bubble');
+  sim.combo = 10;
+  while (!count('pop')) sim.advance(sim.time + 0.05);
+  assert.equal(sim.hits, 0);
+  assert.equal(sim.health, 100);
+  assert.ok(sim.combo >= 10);
+  assert.equal(sim.has('bubble'), false);
+  sim.advance(chart.obstacles[chart.obstacles.length - 1].t);
+  assert.equal(count('pop'), 1);
+  assert.ok(events.some((e) => e.type === 'hit'), 'the next one hurts');
+});
+
+test('a giant goes through everything until the power ends', () => {
+  const { sim, chart } = holding('bubble');
+  sim.bubble = false;
+  const start = chart.obstacles.find((o) => o.within < 0).t - 0.1;
+  sim.advance(start);
+  sim.give({ type: 'giant' }, start);
+  const end = sim.until.giant;
+  sim.advance(end - 0.001);
+  const met = chart.obstacles.filter((o) => o.t >= start && o.t < end && sim.onRoad(o));
+  assert.ok(met.length > 0);
+  assert.equal(sim.smashed.size, met.length);
+  assert.equal(sim.hits, 0);
+  sim.advance(end + sim.spb * 0.9);
+  assert.equal(sim.hits, 0, 'a moment of grace while shrinking');
+  assert.equal(sim.has('giant'), false);
+});
+
+test('a magnet collects stars from every lane', () => {
+  const { sim, chart } = holding('magnet');
+  sim.lane = 0;
+  sim.moveFrom = -2.2;
+  sim.advance(sim.until.magnet - 0.001);
+  const passed = chart.orbs.filter((o) => o.t < sim.until.magnet && sim.onRoad(o)).length;
+  assert.ok(passed > 5);
+  assert.equal(sim.counts.orb, passed);
+  assert.equal(sim.has('magnet', sim.until.magnet), false);
+});
+
+test('a star party doubles points', () => {
+  const { sim } = holding('party');
+  assert.equal(sim.scaleAt(1), 2);
+  assert.equal(sim.scaleAt(sim.until.party), 1);
+  assert.ok(sim.powerLeft('party', 0) === 1 && sim.powerLeft('party', sim.until.party) === 0);
+});
+
+test('a gift can hold any surprise', () => {
+  const got = SURPRISES.map((_, i) => {
+    const { events, sim } = holding('gift', { luck: () => (i + 0.5) / SURPRISES.length });
+    const { power } = events.at(-1);
+    assert.ok(power === 'jackpot' ? sim.score === 2000 : sim.has(power, 0));
+    return power;
+  });
+  assert.deepEqual(got, SURPRISES);
+  assert.equal(holding('gift', { luck: () => 1 }).events.at(-1).power, 'jackpot');
+});
+
+test('wild terrain: every song has some, apart from each other and from junctions', () => {
+  const seen = new Set();
+  for (const { chart, name } of courses) {
+    const { terrain, junctions } = chart;
+    assert.ok(terrain.length >= 3, `${name}: ${terrain.length}`);
+    terrain.forEach((s, i) => {
+      seen.add(s.type);
+      assert.ok(s.to - s.from >= TERRAIN[s.type].min);
+      if (i) assert.ok(s.from - terrain[i - 1].to >= 14, name);
+      for (const j of junctions) for (const beat of [j.from, j.to]) assert.ok(beat <= s.from - 2 || beat >= s.to + 5, `${name}: road splits or meets during a ${s.type}`);
+    });
+    // Nothing to react to where a crest hides the road, on any road.
+    const hidden = terrain.flatMap(terrainQuiet);
+    for (const c of chart.cues) assert.ok(!hidden.some(([a, z]) => c.beat >= a && c.beat < z), `${name}: cue at ${c.beat}`);
+  }
+  assert.equal(seen.size, Object.keys(TERRAIN).length, [...seen].join());
+});
+
+test('the road bends smoothly, climbs a true vertical and ends level', () => {
+  const list = [{ type: 'climb', from: 10, to: 32, side: 1 }, { type: 'wallrun', from: 46, to: 60, side: -1 }, { type: 'twist', from: 74, to: 96, side: 1 }, { type: 'canyon', from: 110, to: 130, side: 1 }];
+  assert.ok(Math.abs(angles(list, 20).pitch - Math.PI / 2) < 1e-9);
+  assert.ok(angles(list, 53).roll < -1.4);
+  for (const beat of [5, 40, 68, 103, 140]) {
+    const { pitch, roll } = angles(list, beat);
+    assert.ok(Math.abs(pitch) < 1e-9 && Math.abs(Math.sin(roll)) < 1e-9 && Math.cos(roll) > 0.999, `level at ${beat}`);
+  }
+  for (let b = 0; b < 140; b += 0.1) for (const tilt of [1, 0.5]) {
+    const [p, q] = [angles(list, b, tilt), angles(list, b + 0.1, tilt)];
+    assert.ok(Math.abs(p.pitch - q.pitch) < 0.05 && Math.abs(p.roll - q.roll) < 0.06, `no jolt at ${b.toFixed(1)}`);
+  }
+  assert.deepEqual(angles(list, 20, 0), { pitch: 0, roll: 0 });
+});
+
+test('the runner always stands at the origin, and bending keeps distances', () => {
+  const list = [{ type: 'climb', from: 10, to: 32, side: 1 }, { type: 'wallrun', from: 46, to: 60, side: 1 }];
+  const path = new Path();
+  const near = (a, b, why) => { for (const k of ['x', 'y', 'z']) assert.ok(Math.abs(a[k] - b[k]) < 1e-3, `${why}: ${JSON.stringify(a)} ${JSON.stringify(b)}`); };
+  for (let beat = 0; beat < 70; beat += 1.7) {
+    path.update(list, beat, 11, 1);
+    near(path.place({ x: 2.2, y: 1, z: 0 }), { x: 2.2, y: 1, z: 0 }, `beat ${beat}`);
+    for (let i = 1; i < SAMPLES; i++) {
+      const [y, z, y2, z2] = [path.samples[i * 4 - 4], path.samples[i * 4 - 3], path.samples[i * 4], path.samples[i * 4 + 1]];
+      assert.ok(Math.abs(Math.hypot(y2 - y, z2 - z) - STEP) < 1e-3);
+    }
+  }
+  path.update([], 5, 11, 1);
+  near(path.place({ x: -3, y: 2, z: -300 }), { x: -3, y: 2, z: -300 }, 'flat road, far past the last sample');
+  // Standing at the foot of the wall, the road ahead has turned to run straight up.
+  path.update(list, 16, 11, 1);
+  near(path.place({ x: 1, y: 0, z: -20 }), { x: 1, y: 0, z: -20 }, 'on the wall, up is ahead');
+  path.update(list, 10, 11, 1);
+  const top = path.place({ x: 0, y: 0, z: -110 });
+  const below = path.place({ x: 0, y: 0, z: -100 });
+  assert.ok(top.y - below.y > 9.9, 'from the ground, the wall goes up');
 });

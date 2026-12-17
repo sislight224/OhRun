@@ -5,6 +5,8 @@
 // time with the music and the safe move.
 import { jumpHeight, jumpSeconds } from './rules.js';
 import { ITEM_LEAD, entryLane, planJunctions } from './routes.js';
+import { planTerrain, terrainQuiet } from './terrain.js';
+import { planToys, routeToy, toyQuiet, toyStarless } from './toys.js';
 
 export const DIFFICULTIES = ['easy', 'normal', 'hard'];
 
@@ -29,12 +31,18 @@ function seeded(text) {
 export function buildChart(score, difficulty = 'normal') {
   const rnd = seeded(`${score.id}:${difficulty}`);
   const junctions = planJunctions(score);
+  const terrain = planTerrain(score, junctions, seeded(`${score.id}:terrain`));
+  const hidden = terrain.flatMap(terrainQuiet);
+
+  for (const j of junctions) j.item = { beat: j.from - ITEM_LEAD };
+  const toys = planToys(score, junctions, seeded(`${score.id}:${difficulty}:toys`));
 
   // Keep the road clear where players reach for an item or choose and leave a road.
-  const quiet = junctions.flatMap((j) => [[j.from - ITEM_LEAD - 2, j.from - ITEM_LEAD + 0.75], [j.from - 2, j.from + 2], [j.to - 2, j.to + 2]]);
+  const quiet = junctions.flatMap((j) => [[j.from - ITEM_LEAD - 2, j.from - ITEM_LEAD + 0.75], [j.from - 2, j.from + 2], [j.to - 2, j.to + 2]]).concat(toys.map(toyQuiet), hidden);
   const main = layRoad(score.sections, { difficulty, rnd, lane: 1, skip: (b) => quiet.some(([a, z]) => b >= a && b < z) });
-  const noStars = junctions.flatMap((j) => [[j.from - ITEM_LEAD - 0.9, j.from - ITEM_LEAD + 0.9], [j.from - 0.9, j.from + 0.9]]);
+  const noStars = junctions.flatMap((j) => [[j.from - ITEM_LEAD - 0.9, j.from - ITEM_LEAD + 0.9], [j.from - 0.9, j.from + 0.9]]).concat(toys.map(toyStarless));
   main.orbs = placeOrbs(score, score.melody.filter((n) => n.beat >= 2 && !noStars.some(([a, z]) => n.beat > a && n.beat < z)), main);
+  main.toys = placeToys(toys, main.path);
 
   const roads = [main];
   for (const j of junctions) {
@@ -43,8 +51,8 @@ export function buildChart(score, difficulty = 'normal') {
     j.item = { type: j.type === 'bonus' ? 'key' : 'prism', beat, t: beat * score.spb, lane: here === 1 ? (j.side || 1) + 1 : 1, y: 1.15, j: j.index };
     j.mainLane = { item: laneAt(main.path, beat + 0.5), end: laneAt(main.path, j.to) };
     for (const route of j.routes) {
-      const road = route === 'bonus' ? layBonus(score, j, rnd) : layBranch(score, j, route, difficulty, rnd);
-      for (const list of [road.cues, road.obstacles, road.orbs, road.path]) for (const o of list) Object.assign(o, { j: j.index, route });
+      const road = route === 'bonus' ? layBonus(score, j, rnd) : layBranch(score, j, route, difficulty, rnd, hidden);
+      for (const list of [road.cues, road.obstacles, road.orbs, road.path, road.toys]) for (const o of list) Object.assign(o, { j: j.index, route });
       roads.push(road);
     }
   }
@@ -56,8 +64,8 @@ export function buildChart(score, difficulty = 'normal') {
     within: o.route ? -1 : junctions.findIndex((j) => o.beat >= j.from && o.beat < j.to),
   })).sort((a, b) => a.t - b.t);
   return {
-    id: score.id, difficulty, spb: score.spb, junctions, items: junctions.map((j) => j.item),
-    cues: gather('cues'), obstacles: gather('obstacles'), orbs: gather('orbs'), path: gather('path'),
+    id: score.id, difficulty, spb: score.spb, junctions, terrain, items: junctions.map((j) => j.item),
+    cues: gather('cues'), obstacles: gather('obstacles'), orbs: gather('orbs'), path: gather('path'), toys: gather('toys'),
   };
 }
 
@@ -118,13 +126,16 @@ function layRoad(sections, { difficulty, rnd, lane, skip }) {
 }
 
 // One side of a split: the calm road is sparser, the wild one a step harder with gems.
-function layBranch(score, j, route, difficulty, rnd) {
+function layBranch(score, j, route, difficulty, rnd, hidden) {
   const wild = route === 'right';
+  const toy = routeToy(j, route);
+  const quiet = [toyQuiet(toy), ...hidden];
   const harder = DIFFICULTIES[Math.min(2, DIFFICULTIES.indexOf(difficulty) + 1)];
   const road = layRoad([{ beat: j.from, beats: j.to - j.from, level: wild ? 3 : 1 }], {
-    difficulty: wild ? harder : 'easy', rnd, lane: entryLane(j, route), skip: (b) => b < j.from + 4 || b > j.to - 4,
+    difficulty: wild ? harder : 'easy', rnd, lane: entryLane(j, route), skip: (b) => b < j.from + 4 || b > j.to - 4 || quiet.some(([a, z]) => b >= a && b < z),
   });
-  road.orbs = placeOrbs(score, starsBetween(score, j), road);
+  road.orbs = placeOrbs(score, starsBetween(score, j).filter(clearOf(toy)), road);
+  road.toys = placeToys([toy], road.path);
   if (wild) road.orbs.forEach((o, i) => { if (i % 6 === 5) o.gem = true; });
   return road;
 }
@@ -142,12 +153,27 @@ function layBonus(score, j, rnd) {
     const note = score.melody.findLast((n) => n.beat <= beat);
     notes.push({ beat, midi: note ? note.midi : 72 });
   }
-  const orbs = placeOrbs(score, notes, { cues: [], path });
+  const toy = routeToy(j, 'bonus');
+  const orbs = placeOrbs(score, notes.filter(clearOf(toy)), { cues: [], path });
   for (const o of orbs) if (o.beat % 4 === 2) o.gem = true;
-  return { cues: [], obstacles: [], path, orbs };
+  return { cues: [], obstacles: [], path, orbs, toys: placeToys([toy], path) };
 }
 
 const starsBetween = (score, j) => score.melody.filter((n) => n.beat >= j.from + 1 && n.beat <= j.to - 1.25);
+
+const clearOf = (toy) => {
+  const [a, z] = toyStarless(toy);
+  return (n) => n.beat <= a || n.beat >= z;
+};
+
+// Items wait on the safe lane, except gifts, which are one lane over.
+function placeToys(toys, path) {
+  return toys.map((toy) => {
+    const here = laneAt(path, toy.beat);
+    const lane = toy.type !== 'gift' ? here : here === 1 ? (toy.beat % 8 === 3 ? 0 : 2) : 1;
+    return { ...toy, lane, back: laneAt(path, toy.beat + 0.55), y: 1.15 };
+  });
+}
 
 function pickAction(rnd) {
   const r = rnd();
@@ -202,5 +228,9 @@ export function idealRoute(chart, choose = () => 'main') {
     go(j.from - 1, entryLane(j, taken[i]));
     go(j.to - 1, j.mainLane.end);
   });
+  for (const toy of chart.toys.filter((x) => x.type === 'gift' && onPlan(x))) {
+    go(toy.beat - 1, toy.lane);
+    go(toy.beat + 0.5, toy.back);
+  }
   return steps.sort((a, b) => a.t - b.t);
 }

@@ -146,10 +146,29 @@ function compileNotes(song) {
       if (s.pad) triad.forEach((d, i) => add('pad', beat, degreeToMidi(song, d, root > 4 ? -1 : 0), 4, 0.8, (i - 1) * 0.4));
 
       if (s.arp) {
-        [0, 1, 2, 1, 3, 2, 1, 2].forEach((o, i) => {
+        const pattern = {
+          meadow: [0, 2, 1, 2, 3, 2, 1, 2],
+          citadel: [3, 2, 1, 0, 2, 1, 3, 1],
+          dragon: [0, 0, 2, 0, 3, 0, 2, 1],
+        }[song.id] ?? [0, 1, 2, 1, 3, 2, 1, 2];
+        pattern.forEach((o, i) => {
           const d = o === 3 ? root + 7 : triad[o];
           add('pluck', beat + i / 2, degreeToMidi(song, d, root > 4 ? 0 : 1), 0.5, i % 2 ? 0.6 : 0.85, i % 2 ? 0.45 : -0.45);
         });
+      }
+
+      // Answer the lead at phrase endings, leaving space for the next downbeat.
+      if (s.level === 3 && b % 4 === 3) {
+        const answer = song.id === 'dragon' ? [7, 4, 2, 0] : [2, 4, 7, 4];
+        answer.forEach((interval, i) => {
+          add(song.id === 'meadow' ? 'bell' : 'pluck', beat + 2.25 + i * 0.5,
+            degreeToMidi(song, root + interval, root > 4 ? 0 : 1), 0.25, 0.65, i % 2 ? 0.55 : -0.55);
+        });
+      }
+      if (s.lead && s.bell && b % 4 >= 2) {
+        for (const n of bars[b % bars.length]) {
+          add('pad', beat + n.offset, degreeToMidi(song, n.degree - 2), n.len, 0.47, -0.25);
+        }
       }
 
       // Keep every bass root inside one octave around E1-D#2.

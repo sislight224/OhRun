@@ -183,6 +183,12 @@ export class AudioEngine {
     f.exponentialRampToValueAtTime(20000, now + 0.8);
   }
 
+  /** A short run of notes when an item is picked up. */
+  toy(notes) {
+    notes.forEach((midi, i) => setTimeout(() => this.star(midi), i * 70));
+  }
+
+  smash() { this.thump(0.8, 420, 1.1); }
   whoosh() { this.thump(1.4, 1500, 0.35); }
   click() { this.star(81); }
 

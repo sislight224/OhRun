@@ -1,21 +1,28 @@
-// The hero: a hooded star courier, built from primitives and animated to the beat.
+// Runners share a stride and collision profile. Accessories move with the beat.
 import * as THREE from 'three';
 import { build, part, worldMaterial } from './shared.js';
 
-const CLOAK = 0x4a3fd0;
-const CLOAK_DARK = 0x2c2590;
-const GOLD = 0xffcf70;
+export const HEROES = {
+  courier: { name: 'Star Courier', colors: [0x4a3fd0, 0x2c2590, 0xffcf70, 0xc8607e, 0xc98a52] },
+  fox: { name: 'Ember Fox', colors: [0xc74922, 0x542234, 0xffdc98, 0xff7330, 0xffda84] },
+  moth: { name: 'Luna Moth', colors: [0x148b86, 0x153455, 0xb4ffdd, 0x65cce8, 0x91efbe] },
+  bolt: { name: 'Volt Bot', colors: [0x263452, 0x101a36, 0x42ffff, 0xff417e, 0xe0faff] },
+  hare: { name: 'Petal Hare', colors: [0xffb2cd, 0xac3862, 0xffebc4, 0xfff4ee, 0xf36491] },
+  sun: { name: 'Sun Keeper', colors: [0x117976, 0x123249, 0xffbd42, 0xffed93, 0x3affe3] },
+};
+
 const SKIN = 0x2a1f4a;
 const SEGMENTS = 14;
 const HURT = new THREE.Color(0xc0392f);
 
 export class Runner {
-  constructor(scene) {
+  constructor(scene, hero = 'courier') {
+    const [CLOAK, CLOAK_DARK, GOLD, left, right] = HEROES[hero].colors;
     this.root = new THREE.Group();
     this.pose = new THREE.Group();
     this.root.add(this.pose);
     scene.add(this.root);
-    const material = worldMaterial({ glow: 0.2, rim: 0.28, rimColor: 0xa9b8e0, roughness: 0.7 });
+    const material = worldMaterial({ glow: 0.2, rim: 0.42, rimColor: 0xa9b8e0, roughness: 0.52 });
     this.material = material;
     this.rim = material.userData.uniforms.uRim.value.clone();
     this.hurt = 0;
@@ -38,12 +45,22 @@ export class Runner {
       part(new THREE.OctahedronGeometry(0.13), 0xfff0b0, { at: [0, 0.4, 0.27], scale: [0.8, 1, 0.5], boost: 2.6 }),
     ], this.hips);
 
-    this.head = mesh([
-      part(new THREE.SphereGeometry(0.3, 14, 10), SKIN, { at: [0, 0, -0.06] }),
-      part(new THREE.SphereGeometry(0.37, 14, 10, 0, Math.PI * 2, 0, 2.1), CLOAK, { at: [0, 0.02, 0.05], rot: [0.5, 0, 0] }),
+    const crown = hero === 'fox' ? [-1, 1].flatMap((s) => [
+      part(new THREE.ConeGeometry(0.19, 0.48, 4), CLOAK_DARK, { at: [s * 0.25, 0.39, 0.08], rot: [0, 0, -s * 0.28] }),
+      part(new THREE.ConeGeometry(0.13, 0.34, 4), GOLD, { at: [s * 0.25, 0.36, 0.15], rot: [0, 0, -s * 0.28] }),
+      part(new THREE.ConeGeometry(0.16, 0.32, 5), GOLD, { at: [s * 0.32, -0.08, 0.08], rot: [0, 0, -s * 1.9] }),
+    ]) : hero === 'moth' ? [-1, 1].flatMap((s) => [
+      part(new THREE.CylinderGeometry(0.018, 0.032, 0.47, 6), GOLD, { at: [s * 0.2, 0.44, 0], rot: [0, 0, -s * 0.55] }),
+      part(new THREE.IcosahedronGeometry(0.075), GOLD, { at: [s * 0.32, 0.64, 0], boost: 3 }),
+    ]) : hero !== 'courier' ? [] : [
       part(new THREE.ConeGeometry(0.33, 0.7, 10), CLOAK, { at: [0, 0.42, 0.16], rot: [0.4, 0, 0] }),
       part(new THREE.TorusGeometry(0.33, 0.035, 6, 16), GOLD, { at: [0, 0.16, 0.06], rot: [1.97, 0, 0], boost: 1.2 }),
       part(new THREE.OctahedronGeometry(0.12), 0xfff0b0, { at: [0, 0.8, 0.32], boost: 3.5 }),
+    ];
+    this.head = mesh([
+      ...crown,
+      part(new THREE.SphereGeometry(0.3, 14, 10), SKIN, { at: [0, 0, -0.06] }),
+      part(new THREE.SphereGeometry(0.37, 14, 10, 0, Math.PI * 2, 0, 2.1), CLOAK, { at: [0, 0.02, 0.05], rot: [0.5, 0, 0] }),
       part(new THREE.SphereGeometry(0.055, 8, 6), 0xbff8ff, { at: [0.12, 0.02, -0.34], boost: 5 }),
       part(new THREE.SphereGeometry(0.055, 8, 6), 0xbff8ff, { at: [-0.12, 0.02, -0.34], boost: 5 }),
     ], this.torso, 0, 0.86, 0);
@@ -64,7 +81,67 @@ export class Runner {
       return { upper, fore, s };
     });
 
-    this.scarves = [makeScarf(scene, 0xc8607e, -0.1), makeScarf(scene, 0xc98a52, 0.1)];
+    this.scarves = hero === 'courier' ? [makeScarf(scene, left, -0.1), makeScarf(scene, right, 0.1)] : [];
+    if (hero === 'fox') {
+      this.tail = mesh([
+        part(new THREE.SphereGeometry(1, 12, 8), CLOAK, { at: [0, 0.05, 0.42], scale: [0.18, 0.2, 0.52], rot: [-0.34, 0, 0] }),
+        part(new THREE.ConeGeometry(0.18, 0.5, 10), GOLD, { at: [0, 0.29, 0.94], rot: [1.04, 0, 0] }),
+      ], this.hips, 0, 0, 0.21);
+    }
+    if (hero === 'moth') {
+      this.wings = [-1, 1].map((s) => mesh([
+        part(new THREE.SphereGeometry(1, 12, 8), left, { at: [s * 0.36, 0.2, 0], scale: [0.2, 0.48, 0.055], rot: [0, 0, -s * 0.91] }),
+        part(new THREE.SphereGeometry(1, 12, 8), right, { at: [s * 0.28, -0.17, 0], scale: [0.18, 0.34, 0.05], rot: [0, 0, s * 0.86] }),
+        part(new THREE.TorusGeometry(0.095, 0.024, 6, 16), CLOAK_DARK, { at: [s * 0.48, 0.29, 0.05] }),
+        part(new THREE.OctahedronGeometry(0.06), GOLD, { at: [s * 0.48, 0.29, 0.06], boost: 3 }),
+      ], this.torso, s * 0.06, 0.35, 0.3));
+    }
+
+    const sides = [-1, 1];
+    if (hero === 'bolt') {
+      mesh([
+        part(new THREE.BoxGeometry(0.77, 0.52, 0.64), CLOAK, { at: [0, 0.04, 0.04] }),
+        part(new THREE.BoxGeometry(0.65, 0.075, 0.04), GOLD, { at: [0, 0.07, 0.37], boost: 3 }),
+        ...sides.flatMap((s) => [
+          part(new THREE.CylinderGeometry(0.18, 0.18, 0.14, 12), left, { at: [s * 0.4, 0, 0.04], rot: [0, 0, Math.PI / 2] }),
+          part(new THREE.BoxGeometry(0.055, 0.37, 0.06), right, { at: [s * 0.32, 0.39, 0], rot: [0, 0, -s * 0.35] }),
+        ]),
+      ], this.head);
+      this.jets = sides.map((s) => {
+        const pod = mesh([
+          part(new THREE.CylinderGeometry(0.105, 0.13, 0.42, 8), CLOAK_DARK),
+          part(new THREE.CylinderGeometry(0.14, 0.14, 0.08, 8), left, { at: [0, -0.17, 0] }),
+        ], this.torso, s * 0.22, 0.35, 0.31);
+        return mesh([part(new THREE.ConeGeometry(0.105, 0.36, 8), GOLD, { at: [0, -0.18, 0], rot: [Math.PI, 0, 0], boost: 4 })], pod, 0, -0.21);
+      });
+    }
+    if (hero === 'hare') {
+      this.ears = sides.map((s) => mesh([
+        part(new THREE.CapsuleGeometry(0.11, 0.43, 4, 10), left, { at: [0, 0.27, 0] }),
+        part(new THREE.CapsuleGeometry(0.062, 0.34, 4, 8), right, { at: [0, 0.29, 0.055] }),
+      ], this.head, s * 0.135, 0.25, 0.06));
+      mesh([
+        ...sides.map((s) => part(new THREE.SphereGeometry(1, 10, 6), CLOAK_DARK,
+          { at: [s * 0.16, 0.46, 0.29], scale: [0.19, 0.13, 0.08], rot: [0, 0, s * 0.32] })),
+        part(new THREE.OctahedronGeometry(0.115), GOLD, { at: [0, 0.46, 0.38], boost: 2 }),
+        part(new THREE.IcosahedronGeometry(0.19, 2), left, { at: [0, 0, 0.42] }),
+      ], this.torso);
+    }
+    if (hero === 'sun') {
+      mesh([
+        part(new THREE.CylinderGeometry(0.36, 0.38, 0.1, 16), GOLD, { at: [0, 0.13, 0.06] }),
+        ...sides.map((s) => part(new THREE.CylinderGeometry(0.075, 0.14, 0.68, 5), GOLD,
+          { at: [s * 0.33, -0.15, 0.12], rot: [0, 0, s * 0.29] })),
+      ], this.head);
+      this.halo = mesh([
+        part(new THREE.TorusGeometry(0.47, 0.034, 6, 32), left, { boost: 2 }),
+        ...Array.from({ length: 12 }, (_, i) => {
+          const a = i * Math.PI / 6;
+          return part(new THREE.OctahedronGeometry(0.1), i % 2 ? right : GOLD,
+            { at: [0.55 * Math.sin(a), 0.55 * Math.cos(a), 0], rot: [0, 0, -a], scale: [0.56, i % 2 ? 1 : 1.8, 0.55], boost: 2 });
+        }),
+      ], this.head, 0, 0.06, -0.13);
+    }
 
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.2).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, uniforms: { uColor: { value: new THREE.Color() }, uLift: { value: 0 } },
@@ -77,6 +154,7 @@ export class Runner {
     this.slide = 0;
     this.lean = 0;
     this.flip = 0;
+    this.size = 1; // grows for the giant power
   }
 
   setAccent(c) { this.shadow.material.uniforms.uColor.value.copy(c); }
@@ -93,8 +171,22 @@ export class Runner {
 
     // One full stride per beat puts a footfall on every half beat.
     const phase = beat * Math.PI * 2;
+    if (this.tail) this.tail.rotation.y = 0.48 * Math.sin(phase) - this.lean * 0.4;
+    this.wings?.forEach((wing, i) => { wing.rotation.y = (i ? -1 : 1) * (0.48 + 0.39 * Math.sin(phase * 2)); });
     const air = Math.min(1, y / 0.5);
+    this.ears?.forEach((ear, i) => {
+      ear.rotation.x = 0.32 + 0.21 * Math.sin(phase * 2 + i * 0.6) + air * 0.42;
+      ear.rotation.z = (i ? -1 : 1) * 0.28 - this.lean * 0.32;
+    });
+    this.jets?.forEach((jet, i) => { jet.scale.y = 0.8 + air * 0.65 + 0.3 * Math.cos(phase + i * Math.PI); });
+    if (this.halo) this.halo.rotation.z = beat * Math.PI / 6;
     const ground = (1 - air) * (1 - this.slide);
+    // Breathes gently through the last two beats as a giant, as a warning.
+    const left = (sim.until.giant - t) / sim.spb;
+    const ending = left > 0 && left < 2 ? 0.12 * Math.sin(left * Math.PI * 2) : 0;
+    this.size += ((left > 0 ? 1.9 + ending : 1) - this.size) * ease(9);
+    this.root.scale.setScalar(this.size);
+    this.shadow.scale.setScalar(this.size);
     this.root.position.set(x, y, 0);
     this.pose.position.set(0, Math.abs(Math.sin(phase)) * 0.13 * ground + this.slide * 0.12, -this.slide * 0.8);
     this.pose.rotation.set(-0.14 * (1 - this.slide) + this.slide * 1.12, -this.lean * 0.45 - Math.atan(heading), -this.lean * 0.4 - heading * 0.35);
@@ -124,7 +216,7 @@ export class Runner {
     for (const s of this.scarves) s.update(dt, time, neck, beat);
   }
 
-  worldCenter(target) { return target.copy(this.root.position).add(new THREE.Vector3(0, 1 - this.slide * 0.5, 0)); }
+  worldCenter(target) { return target.copy(this.root.position).add(new THREE.Vector3(0, (1 - this.slide * 0.5) * this.size, 0)); }
 }
 
 const clamp = (v, around, reach) => Math.min(around + reach, Math.max(around - reach, v));
